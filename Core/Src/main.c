@@ -57,21 +57,21 @@ IWDG_HandleTypeDef hiwdg;
 osThreadId_t task_can_handleHandle;
 const osThreadAttr_t task_can_handle_attributes = {
   .name = "task_can_handle",
-  .stack_size = 128 * 4,
+  .stack_size = 256 * 4,
   .priority = (osPriority_t) osPriorityHigh,
 };
 /* Definitions for task_dispatcher */
 osThreadId_t task_dispatcherHandle;
 const osThreadAttr_t task_dispatcher_attributes = {
   .name = "task_dispatcher",
-  .stack_size = 128 * 4,
+  .stack_size = 384 * 4,
   .priority = (osPriority_t) osPriorityNormal,
 };
 /* Definitions for task_pump_contr */
 osThreadId_t task_pump_contrHandle;
 const osThreadAttr_t task_pump_contr_attributes = {
   .name = "task_pump_contr",
-  .stack_size = 128 * 4,
+  .stack_size = 256 * 4,
   .priority = (osPriority_t) osPriorityNormal,
 };
 /* Definitions for task_watchdog */

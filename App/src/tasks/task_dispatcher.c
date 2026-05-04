@@ -69,14 +69,14 @@ void app_start_task_dispatcher(void *argument)
 			// ============================================================
 			// ГРУППА 0x02xx: УПРАВЛЕНИЕ ЖИДКОСТНОЙ СИСТЕМОЙ
 			// ============================================================
-		    case CAN_CMD_PUMP_RUN_DURATION:
-		    case CAN_CMD_PUMP_START:
-			case CAN_CMD_PUMP_STOP:
-			case CAN_CMD_VALVE_OPEN:
-			case CAN_CMD_VALVE_CLOSE:
-			{
 
-				// --- 1. Маппинг логического ID в физический через единый модуль ---
+		case CAN_CMD_PUMP_RUN_DURATION:
+		case CAN_CMD_PUMP_START:
+		case CAN_CMD_PUMP_STOP:
+		case CAN_CMD_VALVE_OPEN:
+		case CAN_CMD_VALVE_CLOSE:
+			{
+				// Dispatcher уже отправил ACK. Все дальнейшие отказы идут как NACK.
 				DeviceMappingResult_t mapping = DeviceMapping_Resolve(parsed.device_id);
 
 				if (mapping.physical_id == DEVICE_ID_INVALID) {
@@ -84,61 +84,56 @@ void app_start_task_dispatcher(void *argument)
 					continue;
 					}
 
-				// --- 2. Формируем доменную команду ---
 				memset(&fluid_cmd, 0, sizeof(fluid_cmd));
+				fluid_cmd.msg_type = FLUIDICS_MSG_COMMAND;
 				fluid_cmd.cmd_code = parsed.cmd_code;
 				fluid_cmd.device_id = parsed.device_id;
 				fluid_cmd.physical_id = mapping.physical_id;
 				fluid_cmd.device_type = mapping.device_type;
 
-				// --- 3. Парсинг таймаута (байты 3-6 payload -> data[0-3]) --
-				if (parsed.data_len >= 4)
-				{
+				// bytes 3..6 executor payload: uint32 little-endian.
+				// Для PUMP_RUN_DURATION это duration_ms.
+				// Для START/OPEN это safety timeout, 0 означает default timeout.
+
+				if (parsed.data_len >= 4) {
 					fluid_cmd.timeout_ms = (uint32_t)(parsed.data[0] |
-							((uint32_t)parsed.data[1] << 8) |
-							((uint32_t)parsed.data[2] << 16) |
-							((uint32_t)parsed.data[3] << 24));
+		  			((uint32_t)parsed.data[1] << 8) |
+		  			((uint32_t)parsed.data[2] << 16) |
+		  			((uint32_t)parsed.data[3] << 24));
 					}
 
-				// --- 4. Специальная логика для RUN_DURATION (0x0201) ---
-				if (parsed.cmd_code == CAN_CMD_PUMP_RUN_DURATION && fluid_cmd.timeout_ms == 0)
-				{
-					CAN_SendNackPublic(parsed.cmd_code, CAN_ERR_INVALID_KEY); // Ошибка: таймаут не указан
-					continue;
-					}
+				bool is_valve_cmd = (parsed.cmd_code == CAN_CMD_VALVE_OPEN ||
+		  		parsed.cmd_code == CAN_CMD_VALVE_CLOSE);
 
-				// --- 5. Определяем целевое состояние ---
-				if (parsed.cmd_code == CAN_CMD_PUMP_START ||
-						parsed.cmd_code == CAN_CMD_VALVE_OPEN ||
-						parsed.cmd_code == CAN_CMD_PUMP_RUN_DURATION)
-					{
-					fluid_cmd.state = true;
-					}
-				else
-				{
-					fluid_cmd.state = false;
-					}
+				bool is_pump_cmd = (parsed.cmd_code == CAN_CMD_PUMP_START ||
+		  		parsed.cmd_code == CAN_CMD_PUMP_STOP ||
+		  		parsed.cmd_code == CAN_CMD_PUMP_RUN_DURATION);
 
-				// --- 6. Валидация типа устройства ---
-				bool is_valve_cmd = (parsed.cmd_code == CAN_CMD_VALVE_OPEN || parsed.cmd_code == CAN_CMD_VALVE_CLOSE);
-				bool is_pump_cmd = (parsed.cmd_code == CAN_CMD_PUMP_START || parsed.cmd_code == CAN_CMD_PUMP_STOP || parsed.cmd_code == CAN_CMD_PUMP_RUN_DURATION);
+
+				// Тип ресурса проверяем до проверки duration, чтобы команда насоса на клапан
+				// не маскировалась как ошибка параметра.
 				if ((fluid_cmd.device_type == DEVICE_TYPE_PUMP && is_valve_cmd) ||
-						(fluid_cmd.device_type == DEVICE_TYPE_VALVE && is_pump_cmd))
-				{
+						(fluid_cmd.device_type == DEVICE_TYPE_VALVE && is_pump_cmd)) {
 					CAN_SendNackPublic(parsed.cmd_code, CAN_ERR_INVALID_DEVICE_ID);
 					continue;
 					}
-				// --- 7. Отправляем исполнителю ---
-				// Очередь доменной задачи тоже ограничена.
-				// Если она заполнена, команда принята транспортом, но исполнитель занят.
-				// Это уже прикладной отказ, поэтому отправляем NACK DEVICE_BUSY.
-				if (osMessageQueuePut(fluidics_queueHandle, &fluid_cmd, 0, 0) != osOK)
-					{
+
+				if (parsed.cmd_code == CAN_CMD_PUMP_RUN_DURATION && fluid_cmd.timeout_ms == 0U) {
+					CAN_SendNackPublic(parsed.cmd_code, CAN_ERR_INVALID_PARAM);
+					continue;
+					}
+
+				fluid_cmd.state = (parsed.cmd_code == CAN_CMD_PUMP_START ||
+		  		parsed.cmd_code == CAN_CMD_VALVE_OPEN ||
+		  		parsed.cmd_code == CAN_CMD_PUMP_RUN_DURATION);
+
+				if (osMessageQueuePut(fluidics_queueHandle, &fluid_cmd, 0, 0) != osOK) {
 					CAN_Diagnostics_RecordAppQueueOverflow();
 					CAN_SendNackPublic(parsed.cmd_code, CAN_ERR_DEVICE_BUSY);
 					}
 				break;
-			}
+				}
+
 
 			// ============================================================
 			// ГРУППА 0xF0xx: УНИВЕРСАЛЬНЫЕ СЕРВИСНЫЕ КОМАНДЫ

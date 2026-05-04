@@ -18,7 +18,7 @@
 /* -------------------------------------------------------------------------- */
 
 #define DDS240_ECOSYSTEM_STANDARD_MAJOR             1U
-#define DDS240_ECOSYSTEM_STANDARD_MINOR             3U
+#define DDS240_ECOSYSTEM_STANDARD_MINOR             4U
 
 /* -------------------------------------------------------------------------- */
 /* CAN executor transport profile                                             */
@@ -171,9 +171,10 @@
 #define DDS240_FLUIDICS_DEFAULT_VALVE_TIMEOUT_MS    300000UL
 
 /*
- * Timeout parameter for Fluidics commands is uint32 little-endian in payload
- * bytes 3..6. timeout=0 means default safety timeout for START/OPEN and is
- * invalid for RUN_DURATION.
+ * Fluidics timing parameter is uint32 little-endian in payload bytes 3..6.
+ * For PUMP_RUN_DURATION it is duration_ms and 0 is invalid. DONE is sent only
+ * after the pump has been switched off at the end of duration_ms.
+ * For PUMP_START/VALVE_OPEN it is a safety timeout; 0 means domain default.
  */
 
 /* -------------------------------------------------------------------------- */

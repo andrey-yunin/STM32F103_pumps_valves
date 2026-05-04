@@ -6,6 +6,8 @@
 
 Проверенный эталон: плата Fluidics STM32F103, 13 насосов + 3 клапана, CAN 1 Mbit/s, FreeRTOS, IWDG, safe-state, `GET_STATUS`, fault-injection и production smoke-test.
 
+Текущая рабочая цель: довести Motion STM32F103 executor после no-load CAN приемки finite `MOTOR_ROTATE -> DONE` до электрического STEP/EN контроля и физических тестов с нагрузкой. `MOTOR_HOME` с настоящим home-condition остается отдельным hardware-блоком.
+
 ---
 
 ## 1. Какие документы читать перед работой
@@ -28,7 +30,8 @@
 
 *   CAN transport соответствует `Conductor <-> Executor`: 1 Mbit/s, 29-bit Extended ID, strict `DLC=8`.
 *   Все команды имеют цикл `ACK -> DATA... -> DONE` или `ACK -> NACK`; транспортно невалидные кадры игнорируются без `ACK/NACK`.
-*   `DONE` означает завершение атомарного действия, а не окончание длительного шага рецепта.
+*   Low-level Executor `DONE` означает завершение одной atomic-команды Дирижера; Host-level `DONE` отправляет только Дирижер после завершения всего recipe/job.
+*   Внутренние события прошивки (`timer_expired`, `steps_remaining == 0`, `home_switch_triggered`) не называются `DONE`; они только приводят к протокольному `DONE` из task context.
 *   Дирижер контролирует recipe timer, operation timeout и resource lock.
 *   Все RTOS-объекты проверяются после создания.
 *   Safe-state hook существует, не зависит от FreeRTOS/CAN/dynamic memory и вызывается из startup/error/fault paths.
@@ -38,6 +41,72 @@
 *   При `ACK` без `DONE` Дирижер выполняет recovery/discovery и не считает команду успешной.
 *   Все тестовые fault-injection флаги возвращены в `0` перед production-сборкой.
 *   Результаты тестов внесены в отчет экосистемы.
+
+### 2.1. Быстрый вход: Motion STM32F103 на 04.05.2026
+
+Этот блок нужен, чтобы войти в работу без истории чата.
+
+Локальный проект Motion:
+
+```text
+STM32F103_step_motors_refactored
+```
+
+Актуальные документы для входа:
+
+*   `CONDUCTOR_INTEGRATION_GUIDE.md`, разделы `8.9..8.10` - исторический статус Motion, результаты 04.05.2026 и требования к Дирижеру.
+*   `EXECUTOR_TESTING_GUIDE.md`, раздел `8` - физический smoke-test Motion executor.
+*   `../project_report.md`, разделы `10.6..11.14` - полный отчет по тестам, архитектуре `DONE`, no-load regression, service commands и parallel TIM-group проверке.
+*   `../refactoring_plan.md`, разделы `10..11`, особенно `11.H..11.J` - актуальный рабочий план. Старые разделы выше считаются историческими, если противоречат разделам `10..11`.
+
+Текущая подтвержденная база Motion:
+
+*   NodeID `0x20`, DeviceType `0x01`, 8 каналов `0..7`.
+*   CAN `1 Mbit/s`, 29-bit Extended ID, strict `DLC=8`.
+*   `TransmitFifoPriority = ENABLE`.
+*   `F001 GET_DEVICE_INFO`: PASS, `ACK + 3 DATA + DONE`.
+*   `F004 GET_UID`: PASS, `ACK + 2 DATA + DONE`.
+*   `F007 GET_STATUS`: PASS, `ACK + DATA metrics 0x0001..0x0012 + DONE`.
+*   Negative/addressing acceptance: unknown command, invalid motor id, foreign destination, short DLC, broadcast discovery - PASS.
+*   Transport diagnostics counters: `DROP_WRONG_DLC`, `DROP_WRONG_DST`, `DROP_WRONG_TYPE` физически подтверждены; Standard ID отсекается hardware filter до firmware, поэтому `DROP_NOT_EXT` остается `0`.
+*   Domain no-load path: `STOP 0`, `STOP 7`, `HOME 0` без движения, `START_CONTINUOUS speed=0`, `ROTATE + STOP`, `MOTOR_BUSY` - PASS.
+*   Linker защищает config page: application FLASH ограничен до `63K`, page `0x0800FC00..0x0800FFFF` зарезервирована под config.
+*   `configTOTAL_HEAP_SIZE = 8192`; создание очередей и задач проверяется.
+*   Code baseline 24.04.2026: `MOTOR_ROTATE` реализован как finite command через STEP counter, PWM auto-stop и low-level `DONE` из MotionController task context.
+*   Code baseline 24.04.2026: `MOTOR_START_CONTINUOUS speed>0` входит в continuous PWM state и удерживает TIM resource до `MOTOR_STOP`.
+*   No-load CAN regression 04.05.2026: `MOTOR_ROTATE steps=100 speed=100 sps` возвращает `ACK`, затем самостоятельный `DONE` примерно через 1 s без штатного `STOP`.
+*   No-load CAN regression 04.05.2026: `MOTOR_ROTATE steps!=0 speed=0` возвращает `ACK + NACK(CAN_ERR_INVALID_PARAM 0x0006)`.
+*   No-load CAN regression 04.05.2026: конфликт внутри `TIM1 group` и `TIM2 group` возвращает `ACK + NACK(MOTOR_BUSY 0x0003)`.
+*   No-load CAN regression 04.05.2026: параллельные finite движения в разных группах (`motor0`/`TIM1`, `motor4`/`TIM2`) допустимы и завершаются отдельными `DONE`.
+*   No-load CAN regression 04.05.2026: `MOTOR_START_CONTINUOUS speed>0` входит в active state, а `MOTOR_STOP` возвращает `ACK + DONE`.
+*   Service regression 04.05.2026: `F002 REBOOT`, `F003 COMMIT`, `F005 SET_NODE_ID`, `F006 FACTORY_RESET` закрыты на стенде Motion.
+*   `F005 SET_NODE_ID` transition semantics подтверждена: `ACK` приходит со старого NodeID, `DONE` уже с нового NodeID.
+*   Финальные `F007 GET_STATUS` после no-load/service regression показывают чистые queue/drop/CAN fault counters в нормальном прогоне.
+*   Последняя сборка проходит: `text=47736`, `data=256`, `bss=14640`.
+
+Открытые ограничения Motion:
+
+*   Queue overflow, TX mailbox timeout, HAL CAN error и CAN error warning/passive/bus-off counters не форсировались fault/stress тестами; в нормальном прогоне они `0`.
+*   `CAN1_SCE_IRQHandler()` / `HAL_CAN_ErrorCallback()` подключены, но отдельная fault-injection проверка CAN error path не выполнялась.
+*   STEP/EN для finite completion еще не измерены логическим анализатором/осциллографом.
+*   Физическое измерение STEP/EN в watchdog/fault safe-state path еще не выполнено на подключенном измерительном оборудовании.
+*   `MOTOR_HOME` пока не имеет подтвержденного home-condition и не считается закрытым как настоящий HOME.
+*   Для `MOTOR_ROTATE` скорость является частью low-level payload и контрактом recipe-level atomic action; Motion применяет скорость текущей команды, а не только default/saved speed.
+*   Motion валидирует command `speed` против локального safe-limit до запуска STEP.
+*   Acceleration не является частью low-level payload `MOTOR_ROTATE`; это локальный motion-profile параметр Motion Executor, реализуемый в planner/driver.
+*   Текущая ресурсная модель Motion: `TIM1 group = motors 0..3`, `TIM2 group = motors 4..7`; максимум один active motion profile на группу, параллельно допустимы только разные группы.
+*   Физические тесты с подключенным драйвером/мотором не начинались.
+
+Рекомендуемый следующий порядок:
+
+1. Подготовить логический анализатор или осциллограф и проверить STEP/EN: количество импульсов равно `abs(steps)`, после completion STEP остановлен, EN переведен в idle, `DONE` приходит после остановки STEP.
+2. Только после STEP/EN подтверждения переходить к мотору под нагрузкой.
+3. `MOTOR_HOME` закрывать только после подтвержденного home-condition; не считать виртуальный переход к позиции `0` настоящим HOME.
+4. Fault/stress тесты CAN diagnostics выполнять отдельным этапом, если потребуется подтверждать overflow/error counters.
+
+Текущая приемка `MOTOR_ROTATE -> DONE` не требует перехода на DDA/TIM3. DDA/TIM3 является перспективным roadmap-блоком для независимых скоростей, сложных motion profiles и multi-axis coordination, но не является обязательным условием текущего industrial baseline.
+
+Для Motion на 04.05.2026 no-load CAN regression и service regression закрыты. Не начинать физические тесты движения до измерения STEP/EN. Не пытаться закрывать настоящий `HOME` без подтвержденного датчика или другого home-condition.
 
 ---
 
@@ -190,8 +259,9 @@ Fluidics verified behavior:
 
 *   `PUMP_START timeout=0`: default 60 s.
 *   `VALVE_OPEN timeout=0`: default 300 s.
-*   `RUN_DURATION timeout=0`: invalid.
-*   timeout передается как `uint32_t LE` в payload bytes 3..6.
+*   `PUMP_RUN_DURATION duration_ms=0`: invalid.
+*   timing parameter передается как `uint32_t LE` в payload bytes 3..6.
+*   Для recipe-дозирования целевая команда - `PUMP_RUN_DURATION`: Executor сам выдерживает `duration_ms`, выключает насос и после этого отправляет `DONE`.
 
 ### 3.8. Safe-state hook
 
@@ -209,6 +279,8 @@ void Domain_AllOff(void);
 *   Не использует очереди/mutex/dynamic memory.
 *   Может вызываться до старта scheduler.
 *   Может вызываться из `Error_Handler()` и fault handlers.
+
+Это обязательный baseline. HAL-level GPIO реализация допустима, если она не зависит от RTOS/CAN/dynamic memory и подтверждена стендовыми fault/IWDG тестами. Проверенный Fluidics pattern является валидным baseline.
 
 Пример fault path:
 
@@ -229,6 +301,13 @@ static void EnterSafeFaultState(void)
 *   `MemManage_Handler`
 *   `BusFault_Handler`
 *   `UsageFault_Handler`
+
+Опциональное усиление, не являющееся блокером baseline:
+
+*   заменить критические GPIO операции на прямой доступ к `BSRR/BRR`;
+*   для PWM/STEP доменов дополнительно отключать выходы таймеров через `CCER/CR1/BDTR/DIER`;
+*   повторять safe-state после инициализации периферии, если CubeMX или HAL могут изменить состояние выходов;
+*   фиксировать это как hardening, а не как изменение общей safety-концепции.
 
 ### 3.9. IWDG supervisor
 

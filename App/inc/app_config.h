@@ -32,6 +32,13 @@
 
 #define CAN_DATA_MAX_LEN            8    // Максимальная длина поля данных CAN-фрейма
 
+// Типы сообщений внутри fluidics_queueHandle.
+// COMMAND приходит от Dispatcher.
+// TIMER_EXPIRED создается timer callback для завершения finite-команды.
+#define FLUIDICS_MSG_COMMAND        0U
+#define FLUIDICS_MSG_TIMER_EXPIRED  1U
+
+
 // =============================================================================
 //                             НАСТРОЙКИ ОЧЕРЕДЕЙ FREERTOS
 // =============================================================================
@@ -103,15 +110,27 @@ typedef struct {
 } ParsedCanCommand_t;
 
 /**
- * @brief Доменная структура задания для Task_Pump_Controller
+ * @brief Доменное сообщение для Task_Pump_Controller.
+ *
+ * Для PUMP_START / VALVE_OPEN:
+ *   timeout_ms = safety timeout, 0 означает default timeout.
+ *
+ * Для PUMP_RUN_DURATION:
+ *   timeout_ms = duration_ms, 0 запрещен.
+ *
+ * Для TIMER_EXPIRED:
+ *   сообщение создается локальным timer callback и означает, что finite-команда
+ *   физически завершила время работы. DONE отправляется только из task context.
  */
+
 typedef struct {
-	uint8_t  physical_id;   // Физический индекс (0-based) в массиве GPIO
-	uint8_t  device_type;   // 0=PUMP, 1=VALVE
-	uint16_t cmd_code;      // Для ACK/NACK/DONE
-	uint8_t  device_id;     // Логический ID (для DONE)
+	uint8_t  physical_id;   // Физический индекс GPIO: pump 0..12 или valve 0..2
+	uint8_t  device_type;   // DEVICE_TYPE_PUMP / DEVICE_TYPE_VALVE
+	uint16_t cmd_code;      // Команда, по которой нужно отправить NACK/DONE
+	uint8_t  device_id;     // Логический ID из CAN payload byte 2, возвращается в DONE
 	bool     state;         // true=ON/OPEN, false=OFF/CLOSE
-	uint32_t timeout_ms;    // Таймаут безопасности (0 = бесконечно или по умолчанию)
+	uint32_t timeout_ms;    // START/OPEN: safety timeout; RUN_DURATION: duration_ms
+	uint8_t  msg_type;      // FLUIDICS_MSG_COMMAND или FLUIDICS_MSG_TIMER_EXPIRED
 } PumpValveCommand_t;
 
 /**

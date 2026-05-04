@@ -1,5 +1,5 @@
 # DDS-240 ECOSYSTEM STANDARD (Advanced Level)
-**Версия:** 1.3 (Апрель 2026)
+**Версия:** 1.4 (Апрель 2026)
 **Статус:** Обязателен для всех Executor-устройств на базе STM32.
 
 ## 1. Архитектурный фундамент
@@ -37,8 +37,9 @@
 1. Открыть `dds240_global_config.h`.
 2. Сверить локальный `can_protocol.h` или Conductor packer/parser по общим блокам.
 3. Перенести только общие значения, не затрагивая проверенную доменную логику без необходимости.
-4. Собрать проект и пройти минимальный CAN-набор: `GET_DEVICE_INFO`, `GET_STATUS`, NACK matrix, strict DLC, broadcast/foreign address, ACK/DONE ordering.
-5. Зафиксировать результат в интеграционном отчете конкретного исполнителя.
+4. Собрать проект и пройти базовый CAN smoke-test: `GET_DEVICE_INFO`, `GET_UID`, strict DLC, foreign address и ACK/DATA/DONE ordering.
+5. После базового smoke-test пройти диагностический CAN-набор: `GET_STATUS`, NACK matrix, broadcast, CAN fault counters и очереди.
+6. Зафиксировать результат в интеграционном отчете конкретного исполнителя.
 
 ### 1.1. Обязательные задачи (Tasks)
 1.  **Transport Task (`task_can_handler`)**: Приоритет `High`. Только прием/передача сырых фреймов.
@@ -93,7 +94,21 @@
 
 Для любого многокадрового ответа порядок обязателен: `ACK -> DATA... -> DONE`. После `DONE` в рамках этой транзакции не должно приходить DATA-кадров. Дирижер имеет право считать `DONE` концом ответа.
 
-Для state-changing команд (`START`, `STOP`, `OPEN`, `CLOSE` и их доменные аналоги) `DONE` означает, что Executor перевел ресурс в требуемое состояние и активировал необходимые локальные защиты. `DONE` не означает завершение длительного технологического интервала рецепта. Время шага рецепта контролирует Дирижер.
+`DONE` имеет единый принцип на всех внешних интерфейсах DDS-240: команда успешно завершена по своему контракту. Уровень интерфейса обязан быть явным:
+
+*   `Host DONE` отправляет Дирижер только после завершения всего Host recipe/job.
+*   `Executor DONE` отправляет исполнитель Дирижеру только для одной low-level atomic-команды.
+*   Внутренние события прошивки не называются `DONE`; для них используются термины `COMPLETE`, `EXPIRED`, `STOPPED`, `FAULT`.
+*   Разные устройства не меняют смысл `DONE`; различаются только постусловия конкретных команд.
+
+Обязательные правила:
+
+*   Спецификация каждой команды обязана явно задавать постусловие `DONE`.
+*   Для finite-команд (`MOTOR_ROTATE`, `MOTOR_HOME`, `PUMP_RUN_DURATION`, будущие `MIX_RUN_MS`, `SCAN_SINGLE`) `DONE` отправляется только после фактического завершения операции и перевода ресурса в конечное безопасное/штатное состояние.
+*   Для state-команд (`PUMP_START`, `PUMP_STOP`, `VALVE_OPEN`, `VALVE_CLOSE`, `MOTOR_START_CONTINUOUS`, `MOTOR_STOP`) `DONE` отправляется после достижения требуемого состояния.
+*   Протокольный `DONE` должен отправляться из task context после обновления состояния ресурса. ISR/callback может только остановить критический выход и поставить внутреннее completion-событие.
+*   Аварийное отключение, watchdog recovery, fault-handler safe-state и защитный auto-off не являются штатным `DONE` для текущей команды. Если связь и состояние Executor позволяют, такой сценарий должен фиксироваться через fault/status/recovery, иначе Дирижер обнаруживает его по operation timeout.
+*   Рецепты Дирижера должны по возможности строиться из finite-команд. Команды удержания состояния используются для ручного режима, сервиса, диагностики и случаев, где состояние действительно должно удерживаться до отдельной команды.
 
 ### 2.3.1. Обязанности Дирижера при промышленной эксплуатации
 Дирижер является владельцем сценария и обязан отличать транспортные ошибки от прикладных отказов:
@@ -101,16 +116,49 @@
 *   **ACK timeout**: отсутствие `ACK` не является `NACK`; это transport/protocol timeout с отдельной retry/fault policy.
 *   **Operation timeout**: для каждой исполнительной команды Дирижер задает верхний предел ожидания `DONE`. Safety timeout исполнителя не заменяет сценарный timeout Дирижера.
 *   **ACK without DONE**: если `ACK` получен, но `DONE` не пришел в operation timeout, Дирижер считает команду невыполненной или неизвестно завершенной. Возможные причины: зависание доменной задачи, отказ RTOS-ресурса, IWDG recovery. Дирижер не продолжает recipe step как успешный, выполняет recovery/discovery и сверяет состояние узла.
-*   **Recipe timer ownership**: длительность технологического шага ведет Дирижер. Для шага "насос включен 2000 ms" Дирижер отправляет `START`, ждет `ACK/DONE`, держит свой таймер, затем отправляет `STOP`.
-*   **Resource lock**: пока ресурс занят шагом рецепта, Дирижер запрещает конфликтующие команды на тот же канал. Разрешены только диагностические запросы, штатный stop/close и аварийная recovery-политика.
+*   **Finite actuator ownership**: длительность физической операции должен вести ближайший к железу Executor, если операция измеряется локально доступной величиной. Для насоса базовая величина - время работы, поэтому рецептные дозирующие шаги должны использовать `PUMP_RUN_DURATION(duration_ms)`, а не `PUMP_START + WAIT_MS + PUMP_STOP`.
+*   **Volume translation**: если Host задает объем жидкости, Дирижер переводит объем в `duration_ms` по калибровочной модели и передает Executor уже физический параметр времени. Executor включает насос, сам выдерживает это время, выключает насос и только потом отправляет `DONE`.
+*   **Recipe pause ownership**: `WAIT_MS` на стороне Дирижера используется для технологических пауз между операциями, а не как основной способ дозирования насосом.
+*   **Motion speed ownership**: Host-команды верхнего уровня задают технологическую цель, а не скорость двигателя. `speed` является контрактом recipe-level atomic action: Дирижер выбирает его для `MOTOR_ROTATE/HOME/START_CONTINUOUS` из recipe/action config или технологического профиля и передает Executor в low-level payload.
+*   **Motion speed validation**: Motion Executor обязан валидировать command `speed` против локального профиля оси (`min_speed`, `max_safe_speed`, timer/driver limits). Небезопасная или невалидная скорость не должна запускать движение; базовая политика - `NACK INVALID_PARAM`.
+*   **Motion acceleration ownership**: ускорение не является частью текущего `MOTOR_ROTATE 0x0101` payload. Acceleration является локальным motion-profile параметром Executor и реализуется в motion planner/driver как профиль разгона/торможения конкретной оси.
+*   **Motion finite validation**: для ненулевого `MOTOR_ROTATE.steps` значение `speed=0` должно отклоняться как invalid parameter. Для `steps=0` допустим быстрый successful completion без запуска STEP.
+*   **Motion timer-group resource lock**: если Motion Executor использует общий timer base для нескольких каналов, resource lock действует на всю timer group, а не только на `motor_id`. Для текущего Motion STM32F103 industrial baseline: `TIM1 group = motors 0..3`, `TIM2 group = motors 4..7`, максимум один active motion profile на группу.
+*   **Resource lock**: пока ресурс занят шагом рецепта, Дирижер запрещает конфликтующие команды на тот же канал или shared hardware group. Разрешены только диагностические запросы, штатный stop/close и аварийная recovery-политика.
 *   **Service recovery**: после `COMMIT`, `REBOOT`, `FACTORY_RESET` и смены `NodeID` Дирижер выполняет повторный discovery и сверку `NodeID`, `device_type`, `UID`.
 *   **Timeout encoding**: длительности на executor-уровне передаются как `uint32_t` Little-Endian в payload bytes 3-6 при `DLC=8`.
 *   **Host boundary**: динамический DLC допустим только на уровне `Host -> Conductor`; на уровне `Conductor <-> Executor` Дирижер обязан формировать strict `DLC=8`.
+
+### 2.3.2. Host Command Translation Boundary
+
+Host-команды верхнего уровня являются стабильным внешним API DDS-240. Дирижер обязан парсить их строго по документации `Commands_API/User_Commands` и не менять порядок, типы или смысл параметров ради удобства executor-уровня.
+
+Host payload не является low-level payload. Между Host-командой и CAN-командой исполнителю всегда есть слой технологического перевода:
+
+1. `Host parser` разбирает команду верхнего уровня в канонические поля API.
+2. `Recipe selector` выбирает сценарий и технологические шаги.
+3. `Parameter translator / calibrator` переводит пользовательские величины в физические параметры исполнителей.
+4. `Device mapping` выбирает плату, NodeID, физический канал и shared-resource group.
+5. `Low-level packer` формирует strict `DLC=8` atomic-команды `Conductor -> Executor`.
+6. `Job manager` ожидает `ACK/DONE` по каждой atomic-команде и отправляет Host `DONE` только после завершения всего Host job/recipe.
+
+Примеры перевода:
+
+| Host-величина | Внутренний перевод Дирижера | Executor-команда |
+|:--------------|:----------------------------|:-----------------|
+| `volume_ul` для насоса | `duration_ms = calibrator(pump_id, volume_ul, operation_type)` | `PUMP_RUN_DURATION(pump_id, duration_ms)` |
+| `cuvette` / `slot` | позиция, `steps`, профиль скорости | `MOTOR_ROTATE/MOTOR_HOME/...` |
+| технологическая пауза | локальный recipe timer Дирижера | `WAIT_MS` без команды исполнителю |
+
+Если калибровка неизвестна, просрочена или возвращает недопустимое значение, Дирижер не должен запускать исполнитель по default-параметру. Host-команда завершается ошибкой уровня Host/job, а low-level команда на исполнитель не отправляется.
+
+Для Fluidics это правило означает: Host-команда с объемом жидкости не превращается в `PUMP_START + WAIT_MS + PUMP_STOP`. Дирижер переводит объем в `duration_ms`, отправляет `PUMP_RUN_DURATION`, а Fluidics владеет локальным временем, выключением насоса и low-level `DONE`.
 
 ### 2.4. Приемочный CAN-набор для каждого Executor
 Каждая плата-исполнитель считается совместимой с DDS-240 только после прохождения общего набора CAN-тестов:
 
 *   **Discovery**: `0xF001 GET_DEVICE_INFO` возвращает `ACK -> DATA... -> DONE`.
+*   **UID Readout**: `0xF004 GET_UID` возвращает полный UID исполнителя в DATA-кадрах и завершает транзакцию `DONE`.
 *   **Multi-frame Ordering**: `0xF001` и `0xF007` возвращают все DATA-кадры до DONE; после DONE нет DATA той же транзакции.
 *   **Unknown Command**: неизвестный `cmd_code` возвращает `NACK`.
 *   **Invalid Channel**: индекс канала вне диапазона возвращает `NACK`.
@@ -121,7 +169,20 @@
 *   **Strict Frame Format**: все executor-кадры используют 29-bit Extended ID и `DLC=8`; кадры с `DLC != 8` игнорируются без ACK/NACK и обрабатываются Дирижером по ACK timeout.
 *   **RTOS Startup Integrity**: все критические задачи, очереди и таймеры создаются успешно; при отказе Executor уходит в safe state/Error_Handler, а не принимает команды в частично рабочем состоянии.
 
+Для поэтапного доведения платы используется следующая градация:
+
+*   **Level A / базовый CAN smoke-test**: `GET_DEVICE_INFO`, `GET_UID`, strict `DLC=8`, foreign destination, ACK/DATA/DONE ordering и базовая сборка прошивки. Этот уровень разрешает переход к физическим тестам без нагрузки.
+*   **Level B / диагностический CAN уровень**: `GET_STATUS (0xF007)`, NACK matrix, broadcast policy, счетчики transport drops, RX/TX/application queue overflow и CAN fault callbacks. Этот уровень нужен для объяснимой диагностики отказов на стенде.
+*   **Level C / промышленный уровень**: safe-state hook, watchdog/recovery, fault-handler safe state, operation timeout policy и доменные тесты с физическими нагрузками.
+
 ### 2.5. Safety / Failsafe Policy
+Этот раздел фиксирует утвержденную общую safety-концепцию DDS-240. Она является baseline для всех Executor-плат и основана на уже проверенном Fluidics pattern.
+
+Safety-логика делится на два уровня:
+
+*   **Baseline / обязательный уровень** - должен быть реализован перед watchdog и физическими нагрузками.
+*   **Hardening / усиление по возможности** - допустимые улучшения реализации, которые не меняют архитектурный контракт и не являются блокером, если baseline уже прошел приемку.
+
 Каждый Executor обязан иметь явно описанное безопасное состояние:
 
 *   При старте и после reset все исполнительные выходы переводятся в safe state.
@@ -144,6 +205,8 @@
 *   Не должен зависеть от работоспособности планировщика FreeRTOS.
 *   Допускает прямую работу с GPIO/HAL или регистрами, необходимую для безопасного выключения выходов.
 
+Baseline допускает HAL-вызовы для GPIO, если они не используют RTOS/CAN/dynamic memory и фактически подтверждены на стенде. Это соответствует проверенному Fluidics pattern (`PumpsValves_AllOff()`): выходы переводятся в safe state при старте, в `Error_Handler()`, fault handlers и watchdog recovery.
+
 Доменная трактовка:
 
 *   **Fluidics**: все насосы и клапаны переводятся в `OFF`.
@@ -151,6 +214,17 @@
 *   **Thermo**: нагреватели, ШИМ и силовые выходы переводятся в `OFF`; датчики могут оставаться пассивными.
 
 Если safe-state hook был вызван из fault handler, Executor не обязан отправлять `NACK/DONE`: связь может быть недоступна, а приоритетом является физическая безопасность. Дирижер обязан обнаружить такую ситуацию по timeout связи и выполнить recovery/discovery после восстановления узла.
+
+#### 2.5.1.1. Optional Safe-State Hardening
+
+Следующие меры являются рекомендациями по усилению, а не обязательным baseline:
+
+*   Использовать прямую запись в GPIO-регистры (`BSRR/BRR`) вместо HAL для критического fault path.
+*   Явно отключать timer outputs через регистры (`CCER`, `CR1`, `BDTR`, `DIER`, pending flags), если плата использует PWM/STEP.
+*   Повторять safe-state после инициализации периферии, которая могла изменить состояние выходов или alternate-function конфигурацию.
+*   Минимизировать количество кода в fault path и избегать любых вызовов, поведение которых зависит от внешнего состояния, блокировок или callback-ов.
+
+Hardening выполняется после baseline-приемки или вместе с ней, если это не увеличивает риск и не ломает уже проверенный pattern. Для уже проверенной платы не требуется пересматривать принятый HAL-level safe-state без отдельного решения.
 
 ### 2.6. CAN Fault Handling
 Каждый Executor должен иметь единый минимум диагностики CAN:
@@ -180,6 +254,7 @@
 *   **`0xF001` (Get Info)**: Возврат типа устройства, версии прошивки и UID чипа.
 *   **`0xF002` (Reboot)**: Перезагрузка по Magic Key `0x55AA`.
 *   **`0xF003` (Commit)**: Сохранение текущих настроек из RAM во Flash.
+*   **`0xF004` (Get UID)**: Возврат полного UID чипа в DATA-кадрах.
 *   **`0xF005` (Set NodeID)**: Изменение сетевого адреса устройства.
 *   **`0xF006` (Factory Reset)**: Очистка Flash-конфигурации по Magic Key `0xDEAD`.
 *   **`0xF007` (Get Status)**: Возврат диагностического статуса исполнителя, включая CAN fault counters и счетчики переполнения очередей.
@@ -291,6 +366,133 @@ delta = current_value - previous_value
 *   `0x02`: Thermo Controller.
 *   `0x03`: Fluidic Controller.
 
+### 3.5. Перспективная систематизация общих Executor-слоев
+После стабилизации CAN transport и service-команд на нескольких Executor-платах экосистема должна перейти от копирования одинакового кода к общим библиотекам.
+
+Этот раздел является перспективным направлением индустриализации, а не обязательным условием текущего доведения плат до промышленного стандарта. Motion, Fluidics, Thermo и новые Executor-платы могут закрывать текущий industrial checklist с локальной реализацией, если она соответствует этому стандарту, проходит сборку и физические CAN-тесты. При этом новый код нужно писать с такими границами, чтобы общий transport/service слой можно было вынести позже без изменения CAN-контракта.
+
+Перспективный набор common-модулей:
+
+*   `dds240_can_codec` - чистый HAL-free слой разборки/сборки 29-bit CAN ID и payload ответов.
+*   `dds240_can_transport` - общая transport policy для Executor: strict `DLC=8`, Extended ID, `COMMAND`, destination/broadcast, transport drops, TX ordering, mailbox guard.
+*   `dds240_executor_service` - общий обработчик service-команд `0xF001..0xF007`.
+*   `dds240_diagnostics` - common counters, snapshot API и packing `GET_STATUS`.
+*   `dds240_board_port` - обязательный локальный адаптер конкретной платы к HAL, FreeRTOS, Flash, reset и safe-state.
+
+#### 3.5.1. Что можно выносить в common modules
+
+Общим для всех STM32 Executor-плат считается:
+
+*   `CAN_BUILD_ID`, `CAN_GET_PRIORITY`, `CAN_GET_MSG_TYPE`, `CAN_GET_DST`, `CAN_GET_SRC` и их DDS-240-эквиваленты;
+*   константы message type, response subtype, service-команд `0xF001..0xF007`, Magic Keys, common NACK registry и `GET_STATUS` metric_id;
+*   упаковка `ACK`, `NACK`, `DATA`, `DONE` с `DLC=8` и zero padding;
+*   валидация transport envelope: Extended ID, `COMMAND`, destination/broadcast, strict `DLC=8`;
+*   правило "нет `NACK` на невалидную транспортную оболочку";
+*   общий обработчик `GET_DEVICE_INFO`, `GET_UID`, `REBOOT`, `COMMIT`, `SET_NODE_ID`, `FACTORY_RESET`, `GET_STATUS`;
+*   структура и snapshot common diagnostics counters;
+*   учет transport drops, RX/TX/dispatcher/application queue overflow, TX mailbox timeout, HAL CAN error и CAN error callback/status counters;
+*   единая упаковка `GET_STATUS` metrics `0x0001..0x0012`.
+
+#### 3.5.2. Что должно оставаться в board port/adaptor
+
+Common modules не должны владеть доменной логикой и аппаратной конкретикой платы. В них запрещено переносить:
+
+*   управление моторами, насосами, клапанами, термоканалами и другими нагрузками;
+*   конкретный `CAN_HandleTypeDef hcan`, имена FreeRTOS очередей, задач, mutex и thread flags;
+*   CubeMX-generated `MX_CAN_Init()`, GPIO remap, CAN RX/TX пины и NVIC priority конкретного проекта;
+*   имена IRQ handlers из startup/CubeMX, например `USB_LP_CAN1_RX0_IRQHandler()` и `CAN1_SCE_IRQHandler()`;
+*   адрес Flash page, layout конфигурации и способ записи Flash без port/adaptor слоя;
+*   `Error_Handler()`, watchdog policy, reset policy и safe-state конкретной платы;
+*   доменные команды `0x010x`, `0x020x`, `0x901x` и будущие команды конкретных исполнителей.
+
+#### 3.5.3. CAN configuration и filters
+
+Стандарт задает reference CAN profile и transport policy, но не требует переносить CubeMX/HAL init в common library.
+
+Для STM32F103 bxCAN reference profile:
+
+```text
+APB1 = 32 MHz
+bitrate = 1 Mbit/s
+Prescaler = 2
+BS1 = 11TQ
+BS2 = 4TQ
+SJW = 1TQ
+sample point = 75%
+TransmitFifoPriority = ENABLE
+AutoRetransmission = ENABLE
+```
+
+Локально в проекте остаются:
+
+*   выбор пинов CAN RX/TX и remap;
+*   CubeMX-generated `MX_CAN_Init()`;
+*   `hcan` handle;
+*   NVIC priorities;
+*   конкретная hardware filter configuration.
+
+Общая policy фильтрации: Executor принимает кадры для своего `DstAddr` и `CAN_ADDR_BROADCAST`, а невалидную transport envelope игнорирует без ответа. Реализация может быть аппаратной, программной или смешанной.
+
+Если Standard ID отсекается аппаратным bxCAN-фильтром до firmware, счетчик `dropped_not_ext` может не расти. Это допустимый вариант реализации, если поведение зафиксировано в отчете: ответа нет, Дирижер видит `ACK timeout`, а `GET_STATUS` не обязан показывать `DROP_NOT_EXT` для кадра, который не дошел до software.
+
+#### 3.5.4. IRQ и HAL callbacks
+
+IRQ handlers остаются локальным glue-кодом конкретного проекта, потому что их имена и подключение зависят от startup/CubeMX. Перспективная common-библиотека может предоставлять только callback API, который вызывается из локальных HAL callbacks.
+
+Пример допустимой границы:
+
+```c
+void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
+{
+    DDS240_CAN_OnRxPending(hcan);
+}
+
+void HAL_CAN_ErrorCallback(CAN_HandleTypeDef *hcan)
+{
+    DDS240_CAN_OnError(HAL_CAN_GetError(hcan), hcan->Instance->ESR);
+}
+```
+
+Common transport layer может реализовать `DDS240_CAN_OnRxPending()`, `DDS240_CAN_OnError()` и счетчики, но локальный board port отвечает за очередь RX, task wakeup, `hcan`, IRQ enable/disable и связь с FreeRTOS objects.
+
+#### 3.5.5. Service layer через board port
+
+Правильная граница service-библиотеки - common core + board port/adaptor:
+
+```c
+typedef struct {
+    uint8_t device_type;
+    uint8_t default_node_id;
+    uint8_t channel_count;
+    uint8_t fw_major;
+    uint8_t fw_minor;
+} Dds240ExecutorInfo_t;
+
+typedef struct {
+    void (*get_uid)(uint8_t uid[12]);
+    uint8_t (*get_node_id)(void);
+    void (*set_node_id_ram)(uint8_t node_id);
+    bool (*commit_config)(void);
+    void (*factory_reset)(void);
+    void (*request_reboot)(void);
+    void (*get_status)(Dds240StatusSnapshot_t *snapshot);
+    bool (*send_frame)(const Dds240TxFrame_t *frame);
+} Dds240ExecutorPort_t;
+```
+
+Диспетчер конкретной платы должен сначала дать common service layer шанс обработать `0xFxxx`, а затем передавать нераспознанные команды в доменный обработчик:
+
+```c
+if (DDS240_Service_TryHandle(&cmd, &executor_info, &executor_port)) {
+    return;
+}
+
+/* Далее только доменные команды конкретной платы. */
+Motion_DispatchCommand(&cmd);
+```
+
+Текущая задача промышленного доведения плат - не создать эти библиотеки немедленно, а обеспечить одинаковое поведение и чистые границы. Вынос в common modules выполняется отдельным этапом после того, как поведение подтверждено минимум на двух типах Executor-плат и отражено в отчетах.
+
 ---
 
 ## 4. Энергонезависимая память (Flash)
@@ -352,3 +554,4 @@ delta = current_value - previous_value
 - [ ] Исключена ли Flash config page из области приложения в linker script?
 - [ ] Совпадает ли адрес config page в коде, linker script и документации?
 - [ ] Синхронизированы ли общие константы с `dds240_global_config.h`?
+- [ ] Отделены ли common transport/service/diagnostics границы от доменной логики так, чтобы в будущем вынести их в общие Executor-библиотеки?

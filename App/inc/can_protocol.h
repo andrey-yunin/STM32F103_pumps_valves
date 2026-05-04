@@ -59,7 +59,7 @@
 // ============================================================
 
 // Насосы (0x02xx)
-#define CAN_CMD_PUMP_RUN_DURATION   0x0201  // Резерв
+#define CAN_CMD_PUMP_RUN_DURATION   0x0201  // Атомарно: включить насос на duration_ms, выключить, затем DONE
 #define CAN_CMD_PUMP_START          0x0202  // Включить насос
 #define CAN_CMD_PUMP_STOP           0x0203  // Выключить насос
 
@@ -93,6 +93,8 @@
 #define CAN_ERR_DEVICE_BUSY         0x0003
 #define CAN_ERR_INVALID_KEY         0x0004
 #define CAN_ERR_FLASH_WRITE         0x0005
+#define CAN_ERR_INVALID_PARAM       0x0006  // Некорректный параметр команды, например duration_ms=0
+
 
 
 // ============================================================
