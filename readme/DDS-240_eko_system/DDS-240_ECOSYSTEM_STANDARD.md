@@ -62,7 +62,7 @@
 *   `configTOTAL_HEAP_SIZE` должен рассчитываться под фактическое количество задач, очередей, timer task, software timers и диагностических сервисов. CubeMX default не считается промышленной настройкой.
 *   После добавления диагностических сервисов, очередей или software timers требуется повторная проверка старта задач и регрессия `ACK/DONE` на доменных командах.
 
-Проверенный ориентир для STM32F103 Fluidics: `configTOTAL_HEAP_SIZE = 8192` при трех задачах приложения, CAN/Dispatcher/Fluidics очередях, timer task и 16 one-shot software timers. Для Motion и Thermo значение должно рассчитываться отдельно, но правило проверки RTOS-объектов обязательно такое же.
+Проверенный исторический ориентир для STM32F103 Fluidics был `configTOTAL_HEAP_SIZE = 8192` при трех задачах приложения, CAN/Dispatcher/Fluidics очередях, timer task и 16 one-shot software timers. Текущий Fluidics baseline 05.05.2026 после IWDG/watchdog-task и finite `PUMP_RUN_DURATION` использует `configTOTAL_HEAP_SIZE = 10240`. Для Motion, Thermo и будущих плат значение рассчитывается отдельно, но правило проверки RTOS-объектов обязательно такое же.
 
 ---
 

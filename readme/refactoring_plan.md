@@ -2,6 +2,20 @@
 
 **Цель:** Обеспечить 100% совместимость платы насосов и клапанов с экосистемой DDS-240, включая сервисный слой и отказоустойчивость.
 
+## Текущая точка входа перед тестированием (05.05.2026)
+
+- [x] Зафиксирован short-baseline для входа после сброса контекста: `readme/FLUIDICS_CURRENT_TEST_BASELINE_20260505.md`.
+- [x] Проект собирается после CubeMX regeneration: `text=35160`, `data=96`, `bss=16208`.
+- [x] RTOS baseline снижен и проверен сборкой: `configTOTAL_HEAP_SIZE=10240`, `task_dispatcher=256*4`.
+- [x] CAN smoke-test `F001 GET_DEVICE_INFO` прошел на текущей прошивке: `ACK -> 3 DATA -> DONE` от NodeID `0x30`.
+- [x] Host-level `Commands_API` не меняется; Дирижер обязан переводить Host payload через recipe/calibrator/device mapping.
+- [x] Целевая семантика `PUMP_RUN_DURATION`: `ACK` сразу, `DONE` только после `duration_ms` и выключения насоса.
+- [ ] No-load приемка `PUMP_RUN_DURATION 2000 ms`: `ACK`, затем delayed `DONE`.
+- [ ] No-load приемка `duration_ms=0`: `ACK + NACK INVALID_PARAM (0x0006)`, без `DONE`.
+- [ ] No-load приемка busy-channel: `ACK + NACK DEVICE_BUSY (0x0003)`.
+- [ ] Снять новый `GET_STATUS` baseline после finite-command тестов.
+- [ ] Только после этих проверок переходить к нагрузкам.
+
 ## Этап 1: Архитектурный фундамент (Стандартизация)
 - [x] **1.1. Переименование**: Изменение имен файлов и функций `task_command_parser` -> `task_dispatcher`.
 - [x] **Синхронизация инфраструктуры**: Переименование очередей в `dispatcher_queueHandle` и `fluidics_queueHandle`.
@@ -36,7 +50,8 @@
 - [x] **3.2. Доработка Диспетчера после CAN-аудита**:
     - [x] Исправить разбор `timeout_ms`: payload bytes 3-6 должны попадать в `parsed.data[0..3]` и собираться как `uint32_t LE`.
     - [x] Повторно проверить `PUMP_START` с ненулевым timeout: `2000 ms`, автоотключение нагрузки примерно через 2 секунды.
-    - [x] Подтвердить команду `0x0201` (`PUMP_RUN_DURATION`): `2000 ms`, нагрузка отработала штатно.
+    - [x] Исторически подтвердить команду `0x0201` (`PUMP_RUN_DURATION`): `2000 ms`, нагрузка отработала штатно по старой семантике.
+    - [ ] Повторно подтвердить текущую finite-семантику `PUMP_RUN_DURATION`: `DONE` только после выключения насоса.
 - [x] **3.3. Реализация Safety Timeout (Защита железа)**:
     - [x] Создание пула из 16 FreeRTOS Software Timers.
     - [x] Автоматическое выключение насоса/клапана по истечении времени.
@@ -76,7 +91,7 @@
 - [x] **5.3. Исправление выравнивания Payload**:
     - [x] `task_dispatcher.c`: исправить сборку `timeout_ms` из `parsed.data[0..3]`.
     - [x] Добавить тестовый кадр с ненулевым timeout и проверить фактическое время автоотключения.
-    - [x] `RUN_DURATION` проверен; Дирижер может использовать `0x0201` для timed-run сценариев с ненулевым timeout.
+    - [x] `RUN_DURATION` исторически проверен; для production-сценариев Дирижер должен использовать `0x0201` как finite-команду с `DONE` после завершения.
 - [x] **5.4. Базовый аудит соответствия**: CAN ID, NodeID, strict DLC=8 и ACK/DONE подтверждены на реальной шине.
 
 ## Этап 6: Приемочные CAN-тесты Fluidics
@@ -142,7 +157,7 @@
     - [x] Дирижер обязан иметь operation timeout поверх safety timeout исполнителя.
     - [x] Зафиксирован переход `SET_NODE_ID`: ACK со старого NodeID, DONE с нового NodeID.
     - [x] После `COMMIT/REBOOT/FACTORY_RESET` требуется повторный discovery.
-    - [x] `RUN_DURATION (0x0201)` разрешен Дирижеру как production-сценарий с ненулевым timeout; `DONE` означает старт GPIO/таймера, а не момент автоотключения.
+    - [x] `RUN_DURATION (0x0201)` разрешен Дирижеру как production-сценарий с ненулевым `duration_ms`; `DONE` означает завершение finite-команды после выключения насоса.
 - [ ] **8.4. Обновить ссылки на удаленные дубликаты**:
     - [ ] `README.md`.
     - [ ] `readme/project_report.md`.

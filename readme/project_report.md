@@ -8,6 +8,7 @@
 
 Актуальная документация по исполнителю насосов и клапанов:
 
+- **Текущая точка входа 05.05.2026** — `FLUIDICS_CURRENT_TEST_BASELINE_20260505.md`
 - **Архитектура** — `executor_architecture_guide.md` (общая для всех исполнителей)
 - **План рефакторинга** — `refactoring_plan.md`
 - **Отчёт о работе** — `PUMPS_VALVES_EXECUTOR_REPORT.md`

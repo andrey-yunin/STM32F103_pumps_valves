@@ -64,7 +64,7 @@ const osThreadAttr_t task_can_handle_attributes = {
 osThreadId_t task_dispatcherHandle;
 const osThreadAttr_t task_dispatcher_attributes = {
   .name = "task_dispatcher",
-  .stack_size = 384 * 4,
+  .stack_size = 256 * 4,
   .priority = (osPriority_t) osPriorityNormal,
 };
 /* Definitions for task_pump_contr */

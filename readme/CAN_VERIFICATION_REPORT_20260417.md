@@ -240,6 +240,8 @@ Post-test state after these checks: `ERROR-ACTIVE`, `bus-errors=0`, `bus-off=0`,
 
 Test date: 2026-04-20.
 
+Migration note 2026-05-05: this section is historical for the pre finite-DONE Fluidics behavior. The current DDS-240 contract supersedes it for `PUMP_RUN_DURATION`: `DONE` must be sent only after `duration_ms` has elapsed and the pump has been switched OFF.
+
 After fixing the `timeout_ms` Little-Endian parser in `task_dispatcher.c`, non-zero timeout behavior was verified on a physical load.
 
 `PUMP_START (0x0202)` with `2000 ms` timeout:
@@ -263,7 +265,7 @@ Common frame meaning:
 - device index `0`
 - timeout `0x000007D0 = 2000 ms`
 
-Observed result: `ACK` and `DONE` were received, the physical load started, then switched off automatically after approximately 2 seconds. No additional `DONE` is expected on safety auto-off in the current Fluidics logic.
+Observed historical result: `ACK` and `DONE` were received, the physical load started, then switched off automatically after approximately 2 seconds. This was valid for the old behavior. In the current finite-command behavior, `PUMP_RUN_DURATION` must emit its single `DONE` after the automatic switch-off, not immediately after GPIO/timer start.
 
 ### 2.10. Safety Timer Start Guard Regression
 
@@ -389,13 +391,15 @@ The verified executor transport profile must stay common for Fluidics, Motion, a
 
 Invalid transport envelopes are intentionally ignored without `ACK/NACK`. This includes wrong DLC, non-Extended-ID frames, foreign destination addresses, and non-`COMMAND` message types. The Conductor must detect these cases by ACK timeout. `NACK` is reserved for syntactically valid `COMMAND` frames with `DLC=8` that fail application-level validation.
 
-The Fluidics `timeout_ms` parser is corrected. Non-zero timeout for `PUMP_START` and `RUN_DURATION (0x0201)` are verified on physical load. For timed actions, `DONE` confirms that the executor accepted the command and started the GPIO/timer action; the later safety auto-off does not emit an additional `DONE`. The Fluidics executor now guards load activation with a successful safety timer start; timer-start failure is an application `NACK`, not an ACK timeout. The domain safe-state hook is implemented and normal-mode regression passed. The Flash config page is reserved outside the application linker region and post-flash `COMMIT -> REBOOT -> GET_INFO` regression passed.
+The Fluidics `timeout_ms` parser is corrected. Non-zero timeout for `PUMP_START` and the historical `RUN_DURATION (0x0201)` implementation were verified on physical load. As of the 2026-05-05 migration baseline, `PUMP_RUN_DURATION` is a finite command: `DONE` must confirm that the executor has completed `duration_ms` and switched the pump OFF. The Fluidics executor guards load activation with a successful safety timer start; timer-start failure is an application `NACK`, not an ACK timeout. The domain safe-state hook, IWDG, GET_STATUS, Flash config reservation and historical production smoke-test are documented in the ecosystem reports. Current blockers before loads are no-load verification of delayed `DONE`, zero-duration `NACK`, busy-channel `NACK`, and a fresh `GET_STATUS` baseline.
 
-Industrial readiness blockers identified by the code audit:
+Historical blockers from the original code audit were later addressed in the industrialization cycle:
 
-- perform controlled fault-injection for timer-start and fault-handler paths
-- add IWDG with health checks for CAN, Dispatcher, and Application tasks
-- add CAN fault and queue overflow counters visible to service diagnostics
+- IWDG supervisor and heartbeat checks were added;
+- `GET_STATUS` diagnostics and queue/CAN counters were added;
+- safe-state and fault-handler behavior were documented and tested in the later Fluidics reports.
+
+Current blockers before physical loads in the 2026-05-05 baseline are limited to the new finite `PUMP_RUN_DURATION` no-load acceptance and fresh diagnostics baseline.
 
 The helper script `App_users/can_fluidics_test.sh` is a local Fluidics test tool and can be used as a template for Motion/Thermo executor test scripts.
 

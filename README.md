@@ -11,27 +11,29 @@ Firmware for the Fluidics Executor of the **DDS-240** ecosystem. The board contr
 
 ## Current Status
 
-Industrial safety/CAN/RTOS validation is closed for the reference Fluidics channel 0.
+Initial 2026-05-05 test baseline is recorded before the next hardware pass.
 
-Verified:
+Verified for the current generated project:
 
-- CANable / SocketCAN at `1 Mbit/s`.
-- CAN-switch operation with passive termination.
-- Strict `DLC=8`, 29-bit Extended ID, broadcast and foreign destination behavior.
-- `GET_DEVICE_INFO`, `GET_UID`, `GET_STATUS`.
-- `SET_NODE_ID`, `COMMIT`, `REBOOT`, `FACTORY_RESET`.
-- `PUMP_START`, `PUMP_STOP`, `RUN_DURATION`, non-zero timeout parsing.
-- Safety timer guard and safety timer fault-injection.
-- RTOS resource checks and FreeRTOS heap baseline `8192`.
-- bxCAN TX ordering with `TransmitFifoPriority = ENABLE`.
-- IWDG supervisor normal idle and fault-injection recovery.
-- Fault handler safe-state and final production smoke-test after all test flags returned to `0`.
+- Build passes with `text=35160`, `data=96`, `bss=16208`.
+- FreeRTOS baseline is `configTOTAL_HEAP_SIZE=10240`.
+- CANable / SocketCAN smoke-test at `1 Mbit/s` passes.
+- Strict `DLC=8`, 29-bit Extended ID, broadcast `GET_DEVICE_INFO`, NodeID `0x30`, DeviceType `0x03`.
+- bxCAN timing is preserved: `PA11=CAN_RX`, `PA12=CAN_TX`, `Prescaler=2`, `BS1=11TQ`, `BS2=4TQ`, `TransmitFifoPriority=ENABLE`.
+- Safe-state, IWDG, service diagnostics and physical channel `0/1` history remain documented as the industrial reference.
 
-Remaining physical acceptance items:
+Current migration focus:
 
-- Full physical pass for pumps `2..12`.
-- Valve channels `13..15`.
-- Default safety timeout for valves.
+- `PUMP_RUN_DURATION (0x0201)` is a finite atomic command: `ACK` after acceptance, pump ON only after timer start, pump OFF at `duration_ms`, then `DONE`.
+- `PUMP_START` / `PUMP_STOP` remain state/service/manual commands.
+- Host-level commands are not changed; Conductor translates Host values through recipe/calibrator/device mapping into executor `duration_ms`.
+
+Remaining acceptance items before loads:
+
+- No-load `PUMP_RUN_DURATION 2000 ms`: `ACK`, delayed `DONE` after approximately 2000 ms.
+- `duration_ms=0`: `ACK + NACK INVALID_PARAM (0x0006)`.
+- Busy channel: `ACK + NACK DEVICE_BUSY (0x0003)`.
+- `GET_STATUS` baseline after the new finite-command pass.
 
 ---
 
@@ -74,6 +76,7 @@ Primary ecosystem documentation:
 - [Executor Industrialization Playbook](readme/DDS-240_eko_system/EXECUTOR_INDUSTRIALIZATION_PLAYBOOK.md)
 - [Global Ecosystem Config](readme/DDS-240_eko_system/dds240_global_config.h)
 - [Executor Testing Guide](readme/DDS-240_eko_system/EXECUTOR_TESTING_GUIDE.md)
+- [Current Fluidics Test Baseline 2026-05-05](readme/FLUIDICS_CURRENT_TEST_BASELINE_20260505.md)
 
 Local Linux/CAN test helper:
 
@@ -89,17 +92,15 @@ Developed using **STM32CubeIDE 1.19.0**.
 2. Import the project into STM32CubeIDE.
 3. Build the project.
 4. Flash via ST-Link.
-5. Configure SocketCAN and run the production smoke-test:
+5. Configure SocketCAN and run the initial no-load smoke-test:
 
 ```bash
 ./App_users/can_fluidics_test.sh setup
 ./App_users/can_fluidics_test.sh info
-./App_users/can_fluidics_test.sh pump-cycle 0 1
-sleep 10
-./App_users/can_fluidics_test.sh info
+cansend can0 00301000#010200D007000000
 ```
 
-Expected result: `ACK/DONE` for domain commands and `ACK -> DATA -> DONE` for `GET_DEVICE_INFO`.
+Expected result: `ACK -> DATA -> DONE` for `GET_DEVICE_INFO`; for `PUMP_RUN_DURATION 2000 ms`, `ACK` immediately and `DONE` only after the executor finishes the 2000 ms atomic command.
 
 ---
 © 2026 DDS-240 Ecosystem | Senior Embedded Engineering Team

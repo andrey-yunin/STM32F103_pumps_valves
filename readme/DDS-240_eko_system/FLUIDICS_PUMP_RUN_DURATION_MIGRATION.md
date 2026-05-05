@@ -1,7 +1,24 @@
 # Fluidics / Conductor Migration Note: Pump Finite Commands
 
-**Дата:** 23.04.2026  
-**Статус:** плановое изменение после завершения текущего блока Motion.
+**Дата:** 23.04.2026; актуализировано 05.05.2026
+**Статус:** целевая логика реализована в Fluidics WIP и ожидает no-load CAN приемки перед подключением нагрузок.
+
+## 0. Текущая точка входа 05.05.2026
+
+Короткий baseline для тестирования: `readme/FLUIDICS_CURRENT_TEST_BASELINE_20260505.md`.
+
+Подтверждено перед новым циклом:
+
+- текущая прошивка собирается;
+- RTOS baseline после CubeMX regeneration: `configTOTAL_HEAP_SIZE=10240`;
+- `F001 GET_DEVICE_INFO` отвечает от Fluidics NodeID `0x30`;
+- команды верхнего уровня `Host -> Conductor` не меняются.
+
+Ожидает приемки:
+
+- `PUMP_RUN_DURATION 2000 ms`: `ACK`, затем `DONE` после истечения времени и выключения насоса;
+- `duration_ms=0`: `ACK + NACK INVALID_PARAM`;
+- занятый канал: `ACK + NACK DEVICE_BUSY`.
 
 ## 1. Решение
 

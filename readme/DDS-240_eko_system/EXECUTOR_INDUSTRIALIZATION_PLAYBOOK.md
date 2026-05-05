@@ -4,9 +4,9 @@
 
 Этот документ написан так, чтобы инженер или AI-ассистент мог открыть только папку `DDS-240_eko_system`, прочитать нормативы и выполнить работы без истории предыдущего чата.
 
-Проверенный эталон: плата Fluidics STM32F103, 13 насосов + 3 клапана, CAN 1 Mbit/s, FreeRTOS, IWDG, safe-state, `GET_STATUS`, fault-injection и production smoke-test.
+Проверенный исторический эталон: плата Fluidics STM32F103, 13 насосов + 3 клапана, CAN 1 Mbit/s, FreeRTOS, IWDG, safe-state, `GET_STATUS`, fault-injection и production smoke-test.
 
-Текущая рабочая цель: довести Motion STM32F103 executor после no-load CAN приемки finite `MOTOR_ROTATE -> DONE` до электрического STEP/EN контроля и физических тестов с нагрузкой. `MOTOR_HOME` с настоящим home-condition остается отдельным hardware-блоком.
+Текущая рабочая цель Fluidics на 05.05.2026: перед физическими нагрузками подтвердить новую finite-семантику `PUMP_RUN_DURATION -> delayed DONE after OFF` на no-load CAN-тесте. Текущая рабочая цель Motion остается: после no-load CAN приемки finite `MOTOR_ROTATE -> DONE` перейти к электрическому STEP/EN контролю и физическим тестам с нагрузкой.
 
 ---
 
@@ -42,7 +42,32 @@
 *   Все тестовые fault-injection флаги возвращены в `0` перед production-сборкой.
 *   Результаты тестов внесены в отчет экосистемы.
 
-### 2.1. Быстрый вход: Motion STM32F103 на 04.05.2026
+### 2.1. Быстрый вход: Fluidics STM32F103 на 05.05.2026
+
+Короткий документ входа: `../FLUIDICS_CURRENT_TEST_BASELINE_20260505.md`.
+
+Текущая подтвержденная база Fluidics:
+
+*   NodeID `0x30`, DeviceType `0x03`, 16 каналов: pumps `0..12`, valves `13..15`.
+*   CAN `1 Mbit/s`, 29-bit Extended ID, strict `DLC=8`.
+*   CAN pins: `PA11=CAN_RX`, `PA12=CAN_TX`.
+*   `TransmitFifoPriority = ENABLE`.
+*   RTOS baseline после CubeMX regeneration: `configTOTAL_HEAP_SIZE=10240`, `task_can_handle=256*4`, `task_dispatcher=256*4`, `task_pump_contr=256*4`, `task_watchdog=128*4`.
+*   Текущая сборка проходит: `text=35160`, `data=96`, `bss=16208`.
+*   Broadcast `F001 GET_DEVICE_INFO` PASS после перепрошивки: `ACK -> 3 DATA -> DONE` от `0x30`.
+*   Исторически закрыты CAN transport, service layer, `GET_STATUS`, IWDG, safe-state/fault-handler, Flash config reservation и физика каналов `0/1`.
+*   Новая целевая логика: `PUMP_RUN_DURATION` является finite-командой; executor сам держит `duration_ms`, выключает насос и только потом отправляет `DONE`.
+
+Открытые проверки перед нагрузками:
+
+*   `PUMP_RUN_DURATION 2000 ms`: `ACK`, затем `DONE` после истечения времени.
+*   `PUMP_RUN_DURATION duration_ms=0`: `ACK + NACK INVALID_PARAM (0x0006)`.
+*   Busy-channel: `ACK + NACK DEVICE_BUSY (0x0003)`.
+*   Новый `GET_STATUS` baseline после finite-command тестов.
+
+Не подключать физические нагрузки, пока no-load finite-семантика не подтверждена.
+
+### 2.2. Быстрый вход: Motion STM32F103 на 04.05.2026
 
 Этот блок нужен, чтобы войти в работу без истории чата.
 
@@ -195,13 +220,13 @@ HAL_CAN_GetTxMailboxesFreeLevel(&hcan)
 2. Войти в `Error_Handler()`.
 3. Не принимать команды в частично рабочем состоянии.
 
-Проверенный ориентир Fluidics STM32F103:
+Текущий ориентир Fluidics STM32F103 на 05.05.2026:
 
 ```c
-configTOTAL_HEAP_SIZE = 8192
+configTOTAL_HEAP_SIZE = 10240
 ```
 
-Это не универсальное значение для всех плат. Motion/Thermo рассчитываются отдельно, но правило проверки объектов обязательно.
+Исторически `8192` восстановило работу после отказа при `4096`; текущая WIP-ветка с IWDG/watchdog-task и finite `PUMP_RUN_DURATION` зафиксирована на `10240`. Это не универсальное значение для всех плат. Motion/Thermo рассчитываются отдельно, но правило проверки объектов обязательно.
 
 ### 3.5. Архитектура задач
 
@@ -635,7 +660,7 @@ FAULT_HANDLER_TEST = 0
 *   Недостаточный RTOS heap может проявляться как `ACK` без `DONE`, потому что Dispatcher жив, а доменная задача/таймеры не стартовали.
 *   `TransmitFifoPriority = DISABLE` на bxCAN может нарушить порядок `DATA...DONE`.
 *   Неверный `DLC` не должен давать `NACK`: это transport drop и `ACK timeout` для Дирижера.
-*   `DONE` подтверждает атомарное действие, а не длительность рецепта.
+*   `DONE` подтверждает завершение атомарной команды, а не длительность Host-рецепта. Для finite-команд вроде `PUMP_RUN_DURATION` это означает окончание локального действия и безопасное/штатное конечное состояние ресурса.
 *   Safety timer должен стартовать до включения выхода.
 *   Watchdog должен контролировать прогресс задач, а не просто обновляться из idle loop.
 *   Fault handler обязан выключать физические выходы без FreeRTOS/CAN.

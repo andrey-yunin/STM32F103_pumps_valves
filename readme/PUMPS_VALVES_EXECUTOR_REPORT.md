@@ -74,6 +74,31 @@
 
 ## 4. История разработки
 
+### 4.0. Текущая точка входа перед тестированием (05.05.2026)
+
+Текущая рабочая версия перед новым тестовым циклом зафиксирована в [FLUIDICS_CURRENT_TEST_BASELINE_20260505.md](FLUIDICS_CURRENT_TEST_BASELINE_20260505.md).
+
+Подтверждено:
+
+- проект собирается: `text=35160`, `data=96`, `bss=16208`;
+- текущий RTOS baseline после CubeMX regeneration: `configTOTAL_HEAP_SIZE=10240`, `task_dispatcher=256*4`, `task_can_handle=256*4`, `task_pump_contr=256*4`, `task_watchdog=128*4`;
+- RAM по ELF-секциям: `.data=96`, `.bss=14672`, `._user_heap_stack=1536`, запас RAM около `4176` байт;
+- CAN smoke-test `F001 GET_DEVICE_INFO` после перепрошивки проходит на NodeID `0x30`;
+- CAN timing и пины сохранены: `PA11=CAN_RX`, `PA12=CAN_TX`, `Prescaler=2`, `BS1=11TQ`, `BS2=4TQ`, `TransmitFifoPriority=ENABLE`.
+
+Текущая целевая логика:
+
+- `PUMP_RUN_DURATION (0x0201)` является finite atomic-командой: `DONE` отправляется только после истечения `duration_ms` и выключения насоса;
+- `PUMP_START/PUMP_STOP` остаются state/service/manual-командами;
+- команды верхнего уровня Host не меняются, Дирижер переводит объемы/сценарные параметры через calibrator в executor-level `duration_ms`.
+
+Не закрыто в новом тестовом цикле:
+
+- no-load проверка `PUMP_RUN_DURATION 2000 ms` с отложенным `DONE`;
+- `duration_ms=0 -> NACK INVALID_PARAM (0x0006)`;
+- busy-channel сценарий `NACK DEVICE_BUSY (0x0003)`;
+- новый `GET_STATUS` baseline после finite-command тестов.
+
 ### 4.1. Фаза 1: Создание проекта (декабрь 2025)
 ### 4.2. Фаза 2: Аудит перед интеграцией (06.03.2026)
 ### 4.3. Фаза 3: Рефакторинг (06.03.2026)
@@ -87,7 +112,7 @@
 **Выполненные исправления:**
 1. **Устранено дублирование ACK**: Теперь `ACK` отправляется только в Диспетчере.
 2. **Унифицирован маппинг**: Модуль `device_mapping.c` переведен на динамическую работу через `AppConfig`.
-3. **Исправлен парсинг timeout**: Диспетчер собирает `timeout_ms` как `uint32_t LE` из payload bytes 3-6; `PUMP_START` и `RUN_DURATION` с ненулевым timeout проверены на физической нагрузке.
+3. **Исправлен парсинг timeout**: Диспетчер собирает `timeout_ms` как `uint32_t LE` из payload bytes 3-6; `PUMP_START` и историческая реализация `RUN_DURATION` с ненулевым timeout проверены на физической нагрузке. Новая finite-семантика `PUMP_RUN_DURATION -> DONE after OFF` фиксируется отдельным тестовым циклом 05.05.2026.
 
 **Чек-лист соответствия (Compliance Checklist):**
 - [x] **Архитектура**: Имена задач соответствуют стандарту (`task_dispatcher`).
@@ -97,7 +122,7 @@
 - [x] **Транспорт**: Mailbox Guard и Broadcast (ID 0x00) реализованы.
 - [x] **Сервисный слой**: Поддержка команд `0xF0xx` в Диспетчере полностью внедрена.
 - [x] **Fluidics (Advanced)**: Реализованы защитные таймауты (Safety Timeout) через ПО-таймеры.
-- [x] **Fluidics (Advanced)**: Команда `0x0201` (RUN_DURATION) проверена стендовым тестом с timeout `2000 ms`.
+- [x] **Fluidics (Advanced)**: Команда `0x0201` (RUN_DURATION) исторически проверена стендовым тестом с timeout `2000 ms`; новая finite-семантика требует повторного no-load подтверждения.
 - [x] **Fluidics (Advanced)**: Устранено дублирование ACK в транзакциях.
 
 ## 4.7. Фаза 7: Переход на Директиву 2.0 (09.04.2026)
@@ -106,7 +131,7 @@
 **Ключевые изменения:**
 1. **Модель ресурсов**: Отказ от глобальных ID (10-25) в пользу локальных индексов каналов (0-15). Плата теперь является абстрактным пулом насосов (0-12) и клапанов (13-15).
 2. **Строгий транспорт**: Переход на фиксированный DLC=8 для всех транзакций. Это повышает предсказуемость шины и упрощает аппаратную фильтрацию.
-3. **Payload Alignment**: `timeout_ms` передается в байтах 3-6 кадра (`uint32_t LE`). Исправление проверено кадрами `00301000#020200D007000000` и `00301000#010200D007000000`: нагрузка канала 0 отработала примерно 2 секунды и отключилась автоматически.
+3. **Payload Alignment**: `timeout_ms` передается в байтах 3-6 кадра (`uint32_t LE`). Исправление исторически проверено кадрами `00301000#020200D007000000` и `00301000#010200D007000000`: нагрузка канала 0 отработала примерно 2 секунды и отключилась автоматически. Для текущей версии `0x0201` должен дополнительно подтвердить отложенный `DONE` после выключения.
 
 ## 4.8. Фаза 8: Стендовая верификация CAN с CANable (17.04.2026)
 
@@ -206,8 +231,8 @@ CANable -> passive CAN switch -> Fluidics executor -> physical loads
 
 **RUN_DURATION:**
 - `RUN_DURATION (0x0201)` канал `0`, timeout `2000 ms`: `00301000#010200D007000000`.
-- Получены `ACK` и `DONE`, физическая нагрузка отработала штатно.
-- Семантика для Дирижера: `DONE` подтверждает старт GPIO/таймера; момент автоотключения отдельным `DONE` не подтверждается.
+- Исторически получены `ACK` и `DONE`, физическая нагрузка отработала штатно.
+- ВАЖНО: эта запись относится к старой семантике 20.04.2026. Текущий контракт DDS-240 требует, чтобы `DONE` по `PUMP_RUN_DURATION` подтверждал не старт GPIO/таймера, а завершение finite-команды: насос уже выключен после `duration_ms`.
 
 **Safety timer start guard:**
 - Логика включения нагрузки изменена: GPIO переводится в `ON` только после успешного запуска safety timer.
@@ -258,9 +283,12 @@ CANable -> passive CAN switch -> Fluidics executor -> physical loads
 
 | Задача | Стек | Приоритет | Назначение |
 |:-------|:-----|:----------|:-----------|
-| task_can_handle | 128×4 (512 Б) | High | Транспорт: CAN RX/TX |
-| task_dispatcher | 128×4 (512 Б) | Normal | Прикладная логика, парсинг |
-| task_pump_contr | 128×4 (512 Б) | Normal | Исполнение GPIO, DONE |
+| task_can_handle | 256×4 (1024 Б) | High | Транспорт: CAN RX/TX |
+| task_dispatcher | 256×4 (1024 Б) | Normal | Прикладная логика, парсинг |
+| task_pump_contr | 256×4 (1024 Б) | Normal | Исполнение GPIO, DONE |
+| task_watchdog | 128×4 (512 Б) | Normal | IWDG supervisor heartbeat |
+
+Текущий heap baseline после CubeMX regeneration: `configTOTAL_HEAP_SIZE=10240`.
 
 ## 8. Очереди FreeRTOS
 (can_rx, can_tx, dispatcher_queue, fluidics_queue)
@@ -278,20 +306,22 @@ CANable -> passive CAN switch -> Fluidics executor -> physical loads
 - **Zero-Hardware**: Не требует пинов или аппаратных таймеров.
 
 ### 9.2. Алгоритм работы
-1. **Активация**: При каждой команде `START` или `RUN_DURATION` сначала запускается/перезапускается таймер канала, затем включается GPIO.
+1. **Активация**: При каждой команде `START`, `OPEN` или `PUMP_RUN_DURATION` сначала запускается/перезапускается локальный timer канала, затем включается GPIO.
 2. **Таймауты по умолчанию**: Насосы — 60с, Клапаны — 300с.
-3. **Авто-выключение**: По истечении времени вызывается `AutoOff_Callback`, сбрасывающий GPIO.
+3. **Авто-выключение**: По истечении времени callback выключает GPIO и передает completion-событие в задачу Fluidics.
 4. **Остановка**: При команде `STOP` таймер останавливается штатно.
 
 ### 9.3. Транзакционная логика
 - При штатной остановке отправляется `DONE`.
+- Для `PUMP_RUN_DURATION` истечение timer является штатным completion finite-команды: `DONE` отправляется задачей Fluidics после выключения насоса.
+- Для `PUMP_START/VALVE_OPEN` защитное автоотключение не является штатным `DONE` текущей команды; Дирижер видит это через status/recovery или operation timeout.
 - При аварийном срабатывании `DONE` не отправляется.
 - Если safety timer не может быть запущен, нагрузка не включается, отправляется `NACK 0x0003`, `DONE` не отправляется.
 
 ---
 
-**Текущий статус**: "Fluidics Executor CAN transport, channels 0/1 physical load, NACK matrix, addressing, read-only service, persistence, reboot, factory reset, transport negative behavior, non-zero timeout, RUN_DURATION, safety timer start guard, safe-state hook, and Flash config page reservation verified at 1 Mbit/s through passive CAN switch. Ready for extended channel, CAN diagnostics, IWDG, and controlled fault-injection verification."
+**Текущий статус**: "Fluidics Executor имеет промышленный reference history по CAN transport, channel 0/1 physical load, NACK matrix, addressing, service layer, GET_STATUS, IWDG, safe-state/fault-handler и Flash config page reservation. Текущая версия 05.05.2026 собрана с `configTOTAL_HEAP_SIZE=10240` и прошла `GET_DEVICE_INFO` smoke-test. Новая finite-семантика `PUMP_RUN_DURATION -> DONE after duration/off` реализована и ожидает no-load приемки перед подключением нагрузок."
 
-**Industrialization note to Conductor**: `PUMP_START` с ненулевым timeout и `RUN_DURATION (0x0201)` проверены. Дирижер может использовать `RUN_DURATION` для timed-run сценариев с ненулевым timeout; `DONE` подтверждает старт GPIO/таймера, а последующее автоотключение отдельным `DONE` не подтверждается. Если executor не смог запустить safety timer, он отвечает `NACK 0x0003` без `DONE`, а нагрузка остается выключенной.
+**Industrialization note to Conductor**: Host-level commands are the source of truth and must not be reshaped for executor payloads. For dosing, Conductor must parse Host payload, calculate `duration_ms` through calibrator/device mapping, send one low-level `PUMP_RUN_DURATION`, and wait for executor `DONE` only after the pump is switched off. `PUMP_START/PUMP_STOP` remain service/manual state commands. If executor cannot start its local protection timer, it answers `NACK 0x0003` without `DONE`, and the load remains OFF.
 
-*Документ обновлён: 20.04.2026*
+*Документ обновлён: 05.05.2026*

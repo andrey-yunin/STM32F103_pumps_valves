@@ -203,6 +203,12 @@
 /* -------------------------------------------------------------------------- */
 
 #define DDS240_RTX_OBJECT_CREATION_MUST_BE_CHECKED  1U
-#define DDS240_FLUIDICS_F103_MIN_HEAP_SIZE_BYTES    8192U
+
+/*
+ * Historical Fluidics STM32F103 heap reference was 8192 bytes after the 4096-byte
+ * resource fault. The current 2026-05-05 Fluidics baseline with IWDG/watchdog
+ * task and finite PUMP_RUN_DURATION uses 10240 bytes.
+ */
+#define DDS240_FLUIDICS_F103_MIN_HEAP_SIZE_BYTES    10240U
 
 #endif /* DDS240_GLOBAL_CONFIG_H_ */
