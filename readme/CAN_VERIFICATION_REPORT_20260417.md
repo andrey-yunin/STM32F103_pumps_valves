@@ -391,7 +391,7 @@ The verified executor transport profile must stay common for Fluidics, Motion, a
 
 Invalid transport envelopes are intentionally ignored without `ACK/NACK`. This includes wrong DLC, non-Extended-ID frames, foreign destination addresses, and non-`COMMAND` message types. The Conductor must detect these cases by ACK timeout. `NACK` is reserved for syntactically valid `COMMAND` frames with `DLC=8` that fail application-level validation.
 
-The Fluidics `timeout_ms` parser is corrected. Non-zero timeout for `PUMP_START` and the historical `RUN_DURATION (0x0201)` implementation were verified on physical load. As of the 2026-05-05 migration baseline, `PUMP_RUN_DURATION` is a finite command: `DONE` must confirm that the executor has completed `duration_ms` and switched the pump OFF. The Fluidics executor guards load activation with a successful safety timer start; timer-start failure is an application `NACK`, not an ACK timeout. The domain safe-state hook, IWDG, GET_STATUS, Flash config reservation and historical production smoke-test are documented in the ecosystem reports. Current blockers before loads are no-load verification of delayed `DONE`, zero-duration `NACK`, busy-channel `NACK`, and a fresh `GET_STATUS` baseline.
+The Fluidics `timeout_ms` parser is corrected. Non-zero timeout for `PUMP_START` and the historical `RUN_DURATION (0x0201)` implementation were verified on physical load. As of the 2026-05-05 migration baseline, `PUMP_RUN_DURATION` is a finite command: `DONE` must confirm that the executor has completed `duration_ms` and switched the pump OFF. No-load `PUMP_RUN_DURATION 2000 ms` was confirmed on 2026-05-05: `ACK` immediately, delayed `DONE` after about 1995 ms. No-load `duration_ms=0` rejection was also confirmed: `ACK`, then `NACK INVALID_PARAM (0x0006)`, without a normal `DONE`. Busy-channel rejection was confirmed as well: a second `PUMP_RUN_DURATION` on the active channel returned `ACK`, then `NACK DEVICE_BUSY (0x0003)`, while the first finite command later completed with its own `DONE`. The post-test `GET_STATUS` baseline was clean: `RX_TOTAL=8`, `TX_TOTAL=18`, and all queue/drop/CAN/HAL fault counters were `0`. The Fluidics executor guards load activation with a successful safety timer start; timer-start failure is an application `NACK`, not an ACK timeout. The domain safe-state hook, IWDG, GET_STATUS, Flash config reservation and historical production smoke-test are documented in the ecosystem reports.
 
 Historical blockers from the original code audit were later addressed in the industrialization cycle:
 
@@ -399,7 +399,7 @@ Historical blockers from the original code audit were later addressed in the ind
 - `GET_STATUS` diagnostics and queue/CAN counters were added;
 - safe-state and fault-handler behavior were documented and tested in the later Fluidics reports.
 
-Current blockers before physical loads in the 2026-05-05 baseline are limited to the new finite `PUMP_RUN_DURATION` no-load acceptance and fresh diagnostics baseline.
+No-load acceptance before the next physical load pass is closed in the 2026-05-05 baseline.
 
 The helper script `App_users/can_fluidics_test.sh` is a local Fluidics test tool and can be used as a template for Motion/Thermo executor test scripts.
 

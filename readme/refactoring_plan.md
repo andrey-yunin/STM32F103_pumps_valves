@@ -10,11 +10,11 @@
 - [x] CAN smoke-test `F001 GET_DEVICE_INFO` прошел на текущей прошивке: `ACK -> 3 DATA -> DONE` от NodeID `0x30`.
 - [x] Host-level `Commands_API` не меняется; Дирижер обязан переводить Host payload через recipe/calibrator/device mapping.
 - [x] Целевая семантика `PUMP_RUN_DURATION`: `ACK` сразу, `DONE` только после `duration_ms` и выключения насоса.
-- [ ] No-load приемка `PUMP_RUN_DURATION 2000 ms`: `ACK`, затем delayed `DONE`.
-- [ ] No-load приемка `duration_ms=0`: `ACK + NACK INVALID_PARAM (0x0006)`, без `DONE`.
-- [ ] No-load приемка busy-channel: `ACK + NACK DEVICE_BUSY (0x0003)`.
-- [ ] Снять новый `GET_STATUS` baseline после finite-command тестов.
-- [ ] Только после этих проверок переходить к нагрузкам.
+- [x] No-load приемка `PUMP_RUN_DURATION 2000 ms`: `ACK`, затем delayed `DONE` примерно через 1995 ms.
+- [x] No-load приемка `duration_ms=0`: `ACK + NACK INVALID_PARAM (0x0006)`, без `DONE`.
+- [x] No-load приемка busy-channel: `ACK + NACK DEVICE_BUSY (0x0003)`.
+- [x] Снять новый `GET_STATUS` baseline после finite-command тестов: `RX_TOTAL=8`, `TX_TOTAL=18`, fault/drop/overflow counters clean.
+- [x] No-load вход перед нагрузками закрыт; следующий этап - физический прогон каналов.
 
 ## Этап 1: Архитектурный фундамент (Стандартизация)
 - [x] **1.1. Переименование**: Изменение имен файлов и функций `task_command_parser` -> `task_dispatcher`.
@@ -51,7 +51,7 @@
     - [x] Исправить разбор `timeout_ms`: payload bytes 3-6 должны попадать в `parsed.data[0..3]` и собираться как `uint32_t LE`.
     - [x] Повторно проверить `PUMP_START` с ненулевым timeout: `2000 ms`, автоотключение нагрузки примерно через 2 секунды.
     - [x] Исторически подтвердить команду `0x0201` (`PUMP_RUN_DURATION`): `2000 ms`, нагрузка отработала штатно по старой семантике.
-    - [ ] Повторно подтвердить текущую finite-семантику `PUMP_RUN_DURATION`: `DONE` только после выключения насоса.
+    - [x] Повторно подтвердить текущую finite-семантику `PUMP_RUN_DURATION`: `DONE` только после выключения насоса.
 - [x] **3.3. Реализация Safety Timeout (Защита железа)**:
     - [x] Создание пула из 16 FreeRTOS Software Timers.
     - [x] Автоматическое выключение насоса/клапана по истечении времени.
@@ -101,7 +101,22 @@
     - [x] `load-cycle 0 1 3 1 0.5`: каналы 0 и 1 отработали индивидуально и совместно.
     - [x] После теста шина осталась `ERROR-ACTIVE`, новые `bus-errors` и `bus-off` не появились.
 - [ ] **6.1. Полный прогон насосов**:
-    - [x] Каналы `0` и `1`: физическая нагрузка подтверждена.
+    - [x] Каналы `0` и `1`: физическая нагрузка подтверждена исторически на макетке и повторно на прототипе двумя вентиляторами.
+    - [x] Каналы `0+1` одновременно: две finite-команды 1000 ms, оба вентилятора физически отработали `ON -> OFF`.
+    - [x] Исторический post-load CAN blocker зафиксирован: `ERROR-WARNING/ERROR-PASSIVE` на SocketCAN при чистом `GET_STATUS` исполнителя.
+    - [x] Проверка физического уровня выполнена: терминация и общий GND в норме, причина найдена в замятом контакте разъема.
+    - [x] Терминация CANH-CANL на обесточенной шине проверена: `59.4..59.6 Ом`, два терминатора видны корректно.
+    - [x] Общий GND CANable-прототип проверен: около `0.6 Ом`.
+    - [x] Причина CAN-blocker найдена: замятый контакт разъема. После исправления `can_fluidics_test.sh setup` и `GET_DEVICE_INFO` оставили шину `ERROR-ACTIVE`, все SocketCAN error counters `0`.
+    - [x] Текущий прототипный стенд: физически подключены только две нагрузки-вентилятора на `ch_idx=0` и `ch_idx=1`; каналы `2..15` без нагрузки.
+    - [x] Канал `2`: `PUMP_RUN_DURATION 1000 ms` CAN/timing PASS; физическая проверка невозможна в текущей конфигурации без подключения нагрузки.
+    - [x] Повторный нагрузочный тест `ch_idx=0 + ch_idx=1` после исправления разъема PASS: оба `DONE` через ~1001 ms, SocketCAN до/после нагрузки и после `GET_STATUS` остался `ERROR-ACTIVE`, все error counters `0`.
+    - [x] Loaded busy-channel `ch_idx=0` после исправления разъема PASS: повторная команда на занятый канал получила `ACK + NACK DEVICE_BUSY (0x0003)`, первая команда завершилась единственным `DONE` через ~3002.8 ms, SocketCAN error counters `0`.
+    - [x] Loaded busy-channel `ch_idx=1` после исправления разъема PASS: повторная команда на занятый канал получила `ACK + NACK DEVICE_BUSY (0x0003)`, первая команда завершилась единственным `DONE` через ~3002.5 ms, второй вентилятор физически отработал `ON -> OFF`, SocketCAN error counters `0`.
+    - [x] Loaded invalid-duration `ch_idx=0 duration_ms=0` PASS: `ACK + NACK INVALID_PARAM (0x0006)`, без `DONE`, нагрузка не включалась, SocketCAN error counters `0`.
+    - [x] Loaded invalid-duration `ch_idx=1 duration_ms=0` PASS: `ACK + NACK INVALID_PARAM (0x0006)`, без `DONE`, второй вентилятор не двигался, SocketCAN error counters `0`.
+    - [x] Финальный `GET_STATUS` после серии нагрузочных/safety тестов `ch_idx=0/1` clean: `RX_TOTAL=12`, `TX_TOTAL=47`, metrics `0x0003..0x0012 = 0`, SocketCAN `ERROR-ACTIVE`, error counters `0`.
+    - [x] Перекоммутировать стенд с макетной платы на прототип и выполнить безопасный входной чек для доступных нагрузок `0/1`.
     - [ ] `pump-cycle 0..12`.
     - [ ] Проверка соответствия GPIO фактической разводке.
 - [ ] **6.2. Полный прогон клапанов**:
@@ -114,6 +129,10 @@
     - [x] Неизвестная команда `0x9999`: NACK `0x0001`.
     - [x] Неверный Magic Key: NACK `0x0004`.
     - [x] Недопустимые `SET_NODE_ID` значения `0x00/0x01/0x10/0x80`: NACK `0x0001`.
+    - [x] Busy-channel на реальной нагрузке `ch_idx=0`: повторный `PUMP_RUN_DURATION` во время активной finite-команды возвращает `ACK + NACK DEVICE_BUSY (0x0003)`, без второго `DONE`.
+    - [x] Busy-channel на реальной нагрузке `ch_idx=1`: повторный `PUMP_RUN_DURATION` во время активной finite-команды возвращает `ACK + NACK DEVICE_BUSY (0x0003)`, без второго `DONE`.
+    - [x] Invalid duration на реальной нагрузке `ch_idx=0`: `duration_ms=0` возвращает `ACK + NACK INVALID_PARAM (0x0006)`, без `DONE` и без включения нагрузки.
+    - [x] Invalid duration на реальной нагрузке `ch_idx=1`: `duration_ms=0` возвращает `ACK + NACK INVALID_PARAM (0x0006)`, без `DONE` и без включения нагрузки.
     - [ ] Расширить NACK matrix на остальные граничные индексы при полном прогоне каналов.
 - [ ] **6.4. Broadcast и адресация**:
     - [x] Прием `DstAddr=0x00`: broadcast `GET_DEVICE_INFO` возвращает ACK, DATA, DONE.

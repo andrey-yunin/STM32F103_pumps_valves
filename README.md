@@ -17,10 +17,14 @@ Verified for the current generated project:
 
 - Build passes with `text=35160`, `data=96`, `bss=16208`.
 - FreeRTOS baseline is `configTOTAL_HEAP_SIZE=10240`.
-- CANable / SocketCAN smoke-test at `1 Mbit/s` passes.
+- CANable / SocketCAN smoke-test at `1 Mbit/s` passes; after connector repair the bus stays `ERROR-ACTIVE` with zero error counters through service and loaded checks.
 - Strict `DLC=8`, 29-bit Extended ID, broadcast `GET_DEVICE_INFO`, NodeID `0x30`, DeviceType `0x03`.
 - bxCAN timing is preserved: `PA11=CAN_RX`, `PA12=CAN_TX`, `Prescaler=2`, `BS1=11TQ`, `BS2=4TQ`, `TransmitFifoPriority=ENABLE`.
-- Safe-state, IWDG, service diagnostics and physical channel `0/1` history remain documented as the industrial reference.
+- No-load `PUMP_RUN_DURATION 2000 ms` passes: `ACK` immediately, delayed `DONE` after approximately 1995 ms.
+- No-load `duration_ms=0` rejection passes: `ACK` followed by `NACK INVALID_PARAM (0x0006)`.
+- No-load busy-channel rejection passes: second `PUMP_RUN_DURATION` returns `ACK + NACK DEVICE_BUSY (0x0003)`.
+- Fresh `GET_STATUS` baseline after the finite-command pass is clean: no queue overflows, transport drops, CAN faults or HAL TX errors.
+- Safe-state, IWDG, service diagnostics and physical channel `0/1` prototype load checks remain documented as the industrial reference.
 
 Current migration focus:
 
@@ -28,12 +32,26 @@ Current migration focus:
 - `PUMP_START` / `PUMP_STOP` remain state/service/manual commands.
 - Host-level commands are not changed; Conductor translates Host values through recipe/calibrator/device mapping into executor `duration_ms`.
 
-Remaining acceptance items before loads:
+No-load acceptance and the post-connector-repair load pass are complete. Current prototype stand has only two fan loads:
 
-- No-load `PUMP_RUN_DURATION 2000 ms`: `ACK`, delayed `DONE` after approximately 2000 ms.
-- `duration_ms=0`: `ACK + NACK INVALID_PARAM (0x0006)`.
-- Busy channel: `ACK + NACK DEVICE_BUSY (0x0003)`.
-- `GET_STATUS` baseline after the new finite-command pass.
+- Fan load 1: pump channel `0` / `PUMP_1`.
+- Fan load 2: pump channel `1` / `PUMP_2`.
+- Pump channels `2..12` and valve channels `13..15` currently have no physical load connected.
+
+Current hardware acceptance status:
+
+- Loaded pump channels `0` and `1` were re-checked on the prototype: both fan loads switched ON/OFF with `PUMP_RUN_DURATION 1000 ms`.
+- Concurrent `0+1` post-fix load test passed: both channels returned `DONE` at approximately 1001 ms and SocketCAN stayed `ERROR-ACTIVE` before/after `GET_STATUS`.
+- Loaded busy-channel protection passed on `ch0` and `ch1`: a second command during an active 3000 ms run returns `ACK + NACK DEVICE_BUSY (0x0003)`, while the first run finishes with one `DONE`.
+- Loaded invalid-duration protection passed on `ch0` and `ch1`: `duration_ms=0` returns `ACK + NACK INVALID_PARAM (0x0006)`, sends no `DONE`, and does not energize the fan load.
+- Final post-load/post-safety `GET_STATUS` is clean: `RX_TOTAL=12`, `TX_TOTAL=47`, metrics `0x0003..0x0012 = 0`, SocketCAN remains `ERROR-ACTIVE` with zero error counters.
+- Treat channels `2..15` as CAN/GPIO-only until loads are connected.
+- Final GPIO-to-load mapping confirmation when the full harness is available.
+
+Current load-pass note:
+
+- Pump channel `2` finite-command CAN timing passed at `1000 ms` before load-pass clarification; no physical load is connected there on the current prototype stand.
+- Concurrent pump channels `0+1` finite-command test passed at `1000 ms`: both fan loads switched ON/OFF.
 
 ---
 

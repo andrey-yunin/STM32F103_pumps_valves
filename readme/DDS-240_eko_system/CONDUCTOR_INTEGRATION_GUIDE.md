@@ -6,6 +6,59 @@
 Данный документ описывает интерфейс взаимодействия Дирижера с платами-исполнителями DDS-240:
 Fluidics, Thermo, Motion и будущими Executor-платами на общем CAN-транспорте.
 
+## 0. Граница уровней: Host API и Executor CAN
+
+В DDS-240 есть два разных контракта, и их нельзя смешивать.
+
+**Host -> Conductor** описан в `Commands_API/User_Commands`.
+
+- Это внешний пользовательский API.
+- Порядок, типы и смысл Host-параметров не меняются ради удобства исполнителей.
+- Если Host-команда задает `volume`, `cuvette`, `cycles` или другой технологический параметр, Дирижер сначала парсит его по Host API.
+- Динамический DLC на этом уровне допустим, если он задан Host API.
+
+**Conductor -> Executor** описан этим guide, `DDS-240_ECOSYSTEM_STANDARD.md` и `dds240_global_config.h`.
+
+- Это низкоуровневый CAN-контракт между Дирижером и STM32 Executor-платами.
+- Здесь действует Директива 2.0: 29-bit Extended ID, strict `DLC=8`, Little-Endian payload, `ACK/NACK/DATA/DONE`.
+- Executor payload не является Host payload.
+- Дирижер обязан выполнить перевод: `Host command -> recipe -> translator/calibrator -> device mapping -> executor packer`.
+
+Практический пример для Fluidics: `WASH_STATION_FILL(volume, cuvette)` не меняется на Host-уровне. Дирижер парсит `volume` и `cuvette`, рассчитывает `duration_ms` через калибровку и отправляет Fluidics уже executor-команду `PUMP_RUN_DURATION(ch_idx, duration_ms)` с `DLC=8`.
+
+Для интеграции Дирижера читать в таком порядке:
+
+1. `Commands_API/User_Commands` - внешний Host API.
+2. `DDS-240_ECOSYSTEM_STANDARD.md` - общие правила экосистемы.
+3. `dds240_global_config.h` - канонические константы NodeID, command IDs, NACK и `GET_STATUS`.
+4. Этот `CONDUCTOR_INTEGRATION_GUIDE.md` - упаковка и поведение `Conductor <-> Executor`.
+5. `FLUIDICS_PUMP_RUN_DURATION_MIGRATION.md` - специальный посыл по finite-дозированию насосами.
+
+## 0.1. Быстрый вход для Дирижера
+
+Минимальный маршрут интеграции без смешивания уровней:
+
+1. Принять Host-команду строго по `Commands_API/User_Commands`.
+2. Не менять Host payload, порядок параметров и смысл команды.
+3. Выбрать recipe/action на стороне Дирижера.
+4. Перевести Host-параметры в физические параметры исполнителя через translator/calibrator.
+5. Выбрать плату, NodeID и физический `ch_idx` через device mapping.
+6. Упаковать executor-команду по Директиве 2.0: Extended ID, strict `DLC=8`, Little-Endian.
+7. Отправить executor-команду и ждать `ACK` в ACK timeout.
+8. После `ACK` ждать `DONE` в operation timeout, рассчитанный под конкретную atomic-команду.
+9. При `NACK` считать atomic step невыполненным и применять policy ошибки recipe/job.
+10. Host `DONE` отправлять только после успешного завершения всего recipe/job, а не после отдельного executor `DONE`.
+
+Критично для Fluidics:
+
+- Host-команды моющей станции остаются Host-командами.
+- Дозирование насосом в recipe выполнять через `PUMP_RUN_DURATION(ch_idx, duration_ms)`.
+- `PUMP_START -> WAIT_MS -> PUMP_STOP` не использовать как основной способ дозирования.
+- `FAST_DONE` timeout не применять к `PUMP_RUN_DURATION`; timeout считать как `duration_ms + margin`.
+- `duration_ms=0` не отправлять на Fluidics; это ошибка recipe/calibration.
+- Пока канал выполняет `PUMP_RUN_DURATION`, Дирижер держит resource lock.
+- `NACK DEVICE_BUSY` и `NACK INVALID_PARAM` не являются успешным завершением шага.
+
 # 1. Интеграция исполнителя насосов и клапанов (Fluidics) — УНИФИКАЦИЯ 2.0
 **NodeID Исполнителя**: `0x30`.
 
@@ -309,7 +362,9 @@ cansend can0 00301000#07F0000000000000
 - 21.04.2026: зафиксирован workflow использования `dds240_global_config.h`: файл остается reference config в общей документации; текущие проверенные локальные протоколы не переписываются автоматически; новые платы и Дирижер интегрируют общие значения из него поэтапно через diff-аудит, сборку и CAN-регрессию.
 - 21.04.2026: добавлен `EXECUTOR_INDUSTRIALIZATION_PLAYBOOK.md` - самодостаточная инструкция для будущего доведения Motion, Thermo и новых Executor-плат до промышленного стандарта без необходимости иметь контекст этого чата.
 - 20.04.2026: post-flash runtime-регрессия `GET_INFO -> COMMIT -> REBOOT -> GET_INFO` PASS; после перезагрузки плата ответила на NodeID `0x30` с теми же UID-фрагментами.
-- 05.05.2026: текущая Fluidics WIP после CubeMX/RTOS regeneration собирается с `configTOTAL_HEAP_SIZE=10240`, `task_dispatcher=256*4`; `F001 GET_DEVICE_INFO` PASS без нагрузок. Новая finite-семантика `PUMP_RUN_DURATION` ожидает no-load приемки: delayed `DONE` после `duration_ms`/OFF, `duration_ms=0 -> NACK 0x0006`, busy-channel -> `NACK 0x0003`.
+- 05.05.2026: текущая Fluidics WIP после CubeMX/RTOS regeneration собирается с `configTOTAL_HEAP_SIZE=10240`, `task_dispatcher=256*4`; `F001 GET_DEVICE_INFO` PASS без нагрузок. Новая finite-семантика `PUMP_RUN_DURATION 2000 ms` подтверждена no-load: `ACK` сразу, delayed `DONE` примерно через 1995 ms. Отказы `duration_ms=0 -> NACK 0x0006` и busy-channel -> `NACK 0x0003` подтверждены no-load. `GET_STATUS` после finite-command цикла чистый: `RX_TOTAL=8`, `TX_TOTAL=18`, fault/drop/overflow counters `0`.
+- 05.05.2026: после исправления замятого контакта CAN-разъема прототипный стенд с двумя fan-load каналами `ch_idx=0/1` прошел post-fix нагрузочную приемку: одиночный и совместный `PUMP_RUN_DURATION`, busy-channel `ACK + NACK 0x0003`, invalid-duration `ACK + NACK 0x0006` без включения нагрузки. Финальный `GET_STATUS`: `RX_TOTAL=12`, `TX_TOTAL=47`, metrics `0x0003..0x0012 = 0`; SocketCAN оставался `ERROR-ACTIVE`, все `error-warn/error-pass/bus-errors/bus-off = 0`.
+- Посыл Дирижеру после 05.05.2026: дозирование насосом должно строиться как один finite executor step `PUMP_RUN_DURATION(duration_ms)`, а не как recipe-side `PUMP_START -> WAIT_MS -> PUMP_STOP`. `DONE` по `PUMP_RUN_DURATION` приходит только после OFF и продвигает один atomic step; Host `DONE` отправляется только после завершения всего recipe. Operation timeout рассчитывается как `duration_ms + margin`; fixed `FAST_DONE` timeout к этой команде не применять.
 - До расширенного приемочного теста остаются: клапаны 13-15, физический прогон насосов 2-12, default safety timeout клапанов.
 - Промышленное доведение Fluidics по safety/watchdog/fault-handler блоку закрыто для канала 0; остаются расширенные физические проверки остальных каналов.
 

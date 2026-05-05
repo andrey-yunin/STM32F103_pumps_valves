@@ -6,7 +6,7 @@
 
 Проверенный исторический эталон: плата Fluidics STM32F103, 13 насосов + 3 клапана, CAN 1 Mbit/s, FreeRTOS, IWDG, safe-state, `GET_STATUS`, fault-injection и production smoke-test.
 
-Текущая рабочая цель Fluidics на 05.05.2026: перед физическими нагрузками подтвердить новую finite-семантику `PUMP_RUN_DURATION -> delayed DONE after OFF` на no-load CAN-тесте. Текущая рабочая цель Motion остается: после no-load CAN приемки finite `MOTOR_ROTATE -> DONE` перейти к электрическому STEP/EN контролю и физическим тестам с нагрузкой.
+Текущая рабочая цель Fluidics на 05.05.2026: no-load finite-семантика `PUMP_RUN_DURATION 2000 ms -> delayed DONE after OFF`, отказы `duration_ms=0 -> NACK INVALID_PARAM`, busy-channel `NACK DEVICE_BUSY` и чистый `GET_STATUS` baseline подтверждены; следующий этап - физический прогон насосов `2..12` и клапанов `13..15`. Текущая рабочая цель Motion остается: после no-load CAN приемки finite `MOTOR_ROTATE -> DONE` перейти к электрическому STEP/EN контролю и физическим тестам с нагрузкой.
 
 ---
 
@@ -57,15 +57,14 @@
 *   Broadcast `F001 GET_DEVICE_INFO` PASS после перепрошивки: `ACK -> 3 DATA -> DONE` от `0x30`.
 *   Исторически закрыты CAN transport, service layer, `GET_STATUS`, IWDG, safe-state/fault-handler, Flash config reservation и физика каналов `0/1`.
 *   Новая целевая логика: `PUMP_RUN_DURATION` является finite-командой; executor сам держит `duration_ms`, выключает насос и только потом отправляет `DONE`.
+*   No-load `PUMP_RUN_DURATION 2000 ms` PASS: `ACK` сразу, `DONE` примерно через 1995 ms.
+*   No-load `PUMP_RUN_DURATION duration_ms=0` PASS: `ACK`, затем `NACK INVALID_PARAM (0x0006)`, без штатного `DONE`.
+*   No-load busy-channel PASS: повторный `PUMP_RUN_DURATION` на занятый канал получил `ACK`, затем `NACK DEVICE_BUSY (0x0003)`.
+*   `GET_STATUS` baseline PASS: `ACK -> 18 DATA -> DONE`, `RX_TOTAL=8`, `TX_TOTAL=18`, fault/drop/overflow counters `0`.
 
-Открытые проверки перед нагрузками:
+No-load вход перед нагрузками закрыт.
 
-*   `PUMP_RUN_DURATION 2000 ms`: `ACK`, затем `DONE` после истечения времени.
-*   `PUMP_RUN_DURATION duration_ms=0`: `ACK + NACK INVALID_PARAM (0x0006)`.
-*   Busy-channel: `ACK + NACK DEVICE_BUSY (0x0003)`.
-*   Новый `GET_STATUS` baseline после finite-command тестов.
-
-Не подключать физические нагрузки, пока no-load finite-семантика не подтверждена.
+Следующие проверки относятся к физическому прогону каналов.
 
 ### 2.2. Быстрый вход: Motion STM32F103 на 04.05.2026
 

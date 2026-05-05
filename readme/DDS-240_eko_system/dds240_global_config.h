@@ -44,6 +44,14 @@
 
 #define DDS240_TX_MAILBOX_WAIT_TIMEOUT_MS           10U
 #define DDS240_CONDUCTOR_ACK_TIMEOUT_MS             50U
+
+/*
+ * Fast DONE timeout is only for commands whose contract is expected to finish
+ * immediately after acceptance, for example short service/state transitions.
+ * It must not be used for finite actuator commands such as Fluidics
+ * PUMP_RUN_DURATION or Motion ROTATE. For finite commands the Conductor must
+ * compute operation timeout from the commanded physical duration plus margin.
+ */
 #define DDS240_CONDUCTOR_FAST_DONE_TIMEOUT_MS       100U
 
 /* STM32F103 CAN reference profile used by the verified Fluidics board. */
@@ -175,6 +183,10 @@
  * For PUMP_RUN_DURATION it is duration_ms and 0 is invalid. DONE is sent only
  * after the pump has been switched off at the end of duration_ms.
  * For PUMP_START/VALVE_OPEN it is a safety timeout; 0 means domain default.
+ * Conductor recipe dosing must use one PUMP_RUN_DURATION step rather than
+ * PUMP_START -> WAIT_MS -> PUMP_STOP. During a finite pump run, the Conductor
+ * owns a per-channel resource lock; a repeated command for the same channel is
+ * expected to return DEVICE_BUSY and is not a successful recipe step.
  */
 
 /* -------------------------------------------------------------------------- */

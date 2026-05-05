@@ -84,6 +84,10 @@
 - текущий RTOS baseline после CubeMX regeneration: `configTOTAL_HEAP_SIZE=10240`, `task_dispatcher=256*4`, `task_can_handle=256*4`, `task_pump_contr=256*4`, `task_watchdog=128*4`;
 - RAM по ELF-секциям: `.data=96`, `.bss=14672`, `._user_heap_stack=1536`, запас RAM около `4176` байт;
 - CAN smoke-test `F001 GET_DEVICE_INFO` после перепрошивки проходит на NodeID `0x30`;
+- no-load `PUMP_RUN_DURATION 2000 ms` подтверждает finite-семантику: `ACK` через ~0.46 ms, delayed `DONE` через ~1994.9 ms от TX;
+- no-load `duration_ms=0` подтверждает прикладной отказ: `ACK`, затем `NACK INVALID_PARAM (0x0006)`, без штатного `DONE`;
+- no-load busy-channel подтверждает блокировку занятого канала: повторный `PUMP_RUN_DURATION` получил `ACK`, затем `NACK DEVICE_BUSY (0x0003)`, первая finite-команда завершилась своим `DONE`;
+- `GET_STATUS` baseline после no-load finite-command цикла чистый: `RX_TOTAL=8`, `TX_TOTAL=18`, queue/drop/CAN/HAL fault counters равны `0`;
 - CAN timing и пины сохранены: `PA11=CAN_RX`, `PA12=CAN_TX`, `Prescaler=2`, `BS1=11TQ`, `BS2=4TQ`, `TransmitFifoPriority=ENABLE`.
 
 Текущая целевая логика:
@@ -92,12 +96,32 @@
 - `PUMP_START/PUMP_STOP` остаются state/service/manual-командами;
 - команды верхнего уровня Host не меняются, Дирижер переводит объемы/сценарные параметры через calibrator в executor-level `duration_ms`.
 
-Не закрыто в новом тестовом цикле:
+No-load вход перед нагрузками закрыт. Следующие открытые проверки относятся уже к физическому прогону каналов.
 
-- no-load проверка `PUMP_RUN_DURATION 2000 ms` с отложенным `DONE`;
-- `duration_ms=0 -> NACK INVALID_PARAM (0x0006)`;
-- busy-channel сценарий `NACK DEVICE_BUSY (0x0003)`;
-- новый `GET_STATUS` baseline после finite-command тестов.
+Начало физического прогона каналов:
+
+- `PUMP_RUN_DURATION ch=2 1000 ms` по CAN прошел: `ACK` через ~0.35 ms, `DONE` через ~998.3 ms от TX.
+- После уточнения стенда: на прототипе физически подключены только две нагрузки-вентилятора на `ch_idx=0` и `ch_idx=1`; каналы `2..15` без нагрузки.
+- Поэтому тест `ch=2` считается только CAN/timing PASS; физическая проверка `ch=2` невозможна в текущей конфигурации без подключения нагрузки.
+- Физический прогон остановлен до перекоммутации стенда с макетной платы на прототип; после перекоммутации требуется повторный безопасный входной чек перед командами на нагрузки.
+- После перекоммутации прототипа входной тест двух доступных нагрузок PASS: `PUMP_RUN_DURATION ch=0 1000 ms` и `ch=1 1000 ms` дали `ACK/DONE`; оба вентилятора физически включились и выключились штатно.
+- Совместный тест `ch=0 + ch=1` PASS: две finite-команды 1000 ms приняты с интервалом ~54 ms, оба канала получили отдельные `DONE` примерно через 1001 ms от своих TX; оба вентилятора физически отработали `ON -> OFF`.
+- Исторически до исправления разъема post-load SocketCAN state был не полностью чистый: `ERROR-WARNING`, `error-warn=7`, `error-pass=20`, при этом `bus-errors=0`, `bus-off=0`, RX/TX errors и drops `0`.
+- Исторический post-load `GET_STATUS` исполнителя был clean: `RX_TOTAL=7`, `TX_TOTAL=13`, metrics `0x0003..0x0012 = 0`; это помогло отделить прошивку от физического CAN blocker.
+- До исправления разъема повторный SocketCAN status после `GET_STATUS` показывал `ERROR-WARNING`, `error-warn=8`, `error-pass=20`, `bus-errors=0`, `bus-off=0`, RX/TX errors and drops `0`.
+- После `can0 down/up` состояние вернулось в `ERROR-ACTIVE`; исторические счетчики `error-warn=8`, `error-pass=20` сохранились, поэтому дальнейшая оценка выполняется по динамике счетчиков на новых service-обменах.
+- До исправления разъема service exchange `GET_DEVICE_INFO` после reset протокольно PASS, но SocketCAN снова показывал `ERROR-WARNING`, `error-warn=9`; счетчик вырос `8 -> 9`. Тогда нагрузочные тесты были заблокированы до проверки физики CAN.
+- До исправления разъема повторный service-frame после `can0 down/up` ухудшил SocketCAN до `ERROR-PASSIVE`, `error-pass=20 -> 23`, при `bus-errors=0`, `bus-off=0`, RX/TX errors `0`. Ответные RX-пакеты при этом были, значит проблема находилась на физическом/адаптерном уровне CAN, а не в отсутствии прошивочного ответа.
+- Терминация CANH-CANL на обесточенной шине проверена: `59.4..59.6 Ом`, два терминатора по 120 Ом видны корректно. Следующие проверки: общий GND, полярность CANH/CANL и уровни CAN относительно земли.
+- Общий GND CANable-прототип проверен: около `0.6 Ом` между землей адаптера и землей трансивера/шины, что соответствует нормальному соединению с учетом проводов/щупов.
+- Причина CAN-blocker найдена: замятый контакт разъема. После исправления контакта `can_fluidics_test.sh setup` поднял чистую шину `ERROR-ACTIVE` с нулевыми `error-warn/error-pass/bus-errors/bus-off`; после контрольного `GET_DEVICE_INFO` состояние осталось `ERROR-ACTIVE`, RX/TX errors и drops `0`.
+- Повторный нагрузочный тест после исправления разъема PASS: `ch=0 + ch=1`, две finite-команды 1000 ms с интервалом ~54.5 ms, `DONE ch0` через ~1001.47 ms, `DONE ch1` через ~1001.18 ms; SocketCAN до нагрузки, после нагрузки и после `GET_STATUS` остался `ERROR-ACTIVE`, все `error-warn/error-pass/bus-errors/bus-off` равны `0`.
+- Post-fix `GET_STATUS` clean: `RX_TOTAL=5`, `TX_TOTAL=15`, metrics `0x0003..0x0012 = 0`.
+- Loaded busy-channel после исправления разъема PASS: первая команда `ch=0 3000 ms` получила `ACK`, повторная `ch=0 1000 ms` через ~104.3 ms получила `ACK + NACK DEVICE_BUSY (0x0003)` без отдельного `DONE`, первая команда завершилась единственным `DONE` через ~3002.8 ms; SocketCAN до/после теста остался `ERROR-ACTIVE`, все error counters `0`.
+- Loaded busy-channel второго реального канала после исправления разъема PASS: первая команда `ch=1 3000 ms` получила `ACK`, повторная `ch=1 1000 ms` через ~104.4 ms получила `ACK + NACK DEVICE_BUSY (0x0003)` без отдельного `DONE`, первая команда завершилась единственным `DONE` через ~3002.5 ms; второй вентилятор физически отработал `ON -> OFF`, SocketCAN до/после теста остался `ERROR-ACTIVE`, все error counters `0`.
+- Loaded invalid-duration после исправления разъема PASS: `ch=0 duration_ms=0` получил `ACK` через ~0.37 ms, затем `NACK INVALID_PARAM (0x0006)` через ~0.40 ms, без `DONE`; физически нагрузка осталась без движения, SocketCAN до/после теста остался `ERROR-ACTIVE`, все error counters `0`.
+- Loaded invalid-duration второго реального канала после исправления разъема PASS: `ch=1 duration_ms=0` получил `ACK` через ~0.38 ms, затем `NACK INVALID_PARAM (0x0006)` через ~0.41 ms, без `DONE`; второй вентилятор физически остался без движения, SocketCAN до/после теста остался `ERROR-ACTIVE`, все error counters `0`.
+- Финальный `GET_STATUS` после всей серии нагрузочных/safety тестов `ch=0/1` clean: `RX_TOTAL=12`, `TX_TOTAL=47`, metrics `0x0003..0x0012 = 0`; SocketCAN до/после финального `GET_STATUS` остался `ERROR-ACTIVE`, все `error-warn/error-pass/bus-errors/bus-off` равны `0`.
 
 ### 4.1. Фаза 1: Создание проекта (декабрь 2025)
 ### 4.2. Фаза 2: Аудит перед интеграцией (06.03.2026)
@@ -194,6 +218,7 @@ CANable -> passive CAN switch -> Fluidics executor -> physical loads
 - `PUMP_START (0x0202)` на клапанный индекс `13` -> `ACK` + `NACK 0x0002`.
 - `VALVE_OPEN (0x0204)` на насосный индекс `0` -> `ACK` + `NACK 0x0002`.
 - `PUMP_START (0x0202)` на индекс `16` вне диапазона -> `ACK` + `NACK 0x0002`.
+- `PUMP_RUN_DURATION (0x0201)` с `duration_ms=0` -> `ACK` + `NACK 0x0006`, без включения нагрузки.
 - Неизвестная команда `0x9999` -> `ACK` + `NACK 0x0001`.
 - `REBOOT (0xF002)` с неверным ключом -> `ACK` + `NACK 0x0004`.
 - `FACTORY_RESET (0xF006)` с неверным ключом -> `ACK` + `NACK 0x0004`.
@@ -320,7 +345,7 @@ CANable -> passive CAN switch -> Fluidics executor -> physical loads
 
 ---
 
-**Текущий статус**: "Fluidics Executor имеет промышленный reference history по CAN transport, channel 0/1 physical load, NACK matrix, addressing, service layer, GET_STATUS, IWDG, safe-state/fault-handler и Flash config page reservation. Текущая версия 05.05.2026 собрана с `configTOTAL_HEAP_SIZE=10240` и прошла `GET_DEVICE_INFO` smoke-test. Новая finite-семантика `PUMP_RUN_DURATION -> DONE after duration/off` реализована и ожидает no-load приемки перед подключением нагрузок."
+**Текущий статус**: "Fluidics Executor имеет промышленный reference history по CAN transport, channel 0/1 physical load, NACK matrix, addressing, service layer, GET_STATUS, IWDG, safe-state/fault-handler и Flash config page reservation. Текущая версия 05.05.2026 собрана с `configTOTAL_HEAP_SIZE=10240`, прошла `GET_DEVICE_INFO` smoke-test, подтвердила no-load finite-семантику `PUMP_RUN_DURATION 2000 ms -> delayed DONE after duration/off`, no-load отказы `duration_ms=0 -> NACK INVALID_PARAM` и busy-channel `NACK DEVICE_BUSY`, затем сняла чистый `GET_STATUS` baseline. После исправления контакта разъема повторный нагрузочный тест `ch=0 + ch=1`, loaded busy-channel `ch=0` и `ch=1`, loaded invalid-duration `ch=0` и `ch=1`, а также финальный `GET_STATUS` прошли с чистым SocketCAN `ERROR-ACTIVE` и нулевыми error counters."
 
 **Industrialization note to Conductor**: Host-level commands are the source of truth and must not be reshaped for executor payloads. For dosing, Conductor must parse Host payload, calculate `duration_ms` through calibrator/device mapping, send one low-level `PUMP_RUN_DURATION`, and wait for executor `DONE` only after the pump is switched off. `PUMP_START/PUMP_STOP` remain service/manual state commands. If executor cannot start its local protection timer, it answers `NACK 0x0003` without `DONE`, and the load remains OFF.
 
