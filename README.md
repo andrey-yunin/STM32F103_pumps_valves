@@ -23,6 +23,9 @@ Verified for the current generated project:
 - No-load `PUMP_RUN_DURATION 2000 ms` passes: `ACK` immediately, delayed `DONE` after approximately 1995 ms.
 - No-load `duration_ms=0` rejection passes: `ACK` followed by `NACK INVALID_PARAM (0x0006)`.
 - No-load busy-channel rejection passes: second `PUMP_RUN_DURATION` returns `ACK + NACK DEVICE_BUSY (0x0003)`.
+- Local `can_protocol.h` uses the common executor NACK namespace:
+  `INVALID_DEVICE_ID (0x0002)`, `DEVICE_BUSY (0x0003)`,
+  `INVALID_PARAM (0x0006)`.
 - Fresh `GET_STATUS` baseline after the finite-command pass is clean: no queue overflows, transport drops, CAN faults or HAL TX errors.
 - Safe-state, IWDG, service diagnostics and physical channel `0/1` prototype load checks remain documented as the industrial reference.
 
@@ -87,14 +90,15 @@ Rules:
 
 ## Documentation
 
-Primary ecosystem documentation:
+Primary ecosystem documentation is kept in the shared workspace tree. The local
+`readme/` directory contains only a pointer to those documents:
 
-- [DDS-240 Ecosystem Standard](readme/DDS-240_eko_system/DDS-240_ECOSYSTEM_STANDARD.md)
-- [Conductor Integration Guide](readme/DDS-240_eko_system/CONDUCTOR_INTEGRATION_GUIDE.md)
-- [Executor Industrialization Playbook](readme/DDS-240_eko_system/EXECUTOR_INDUSTRIALIZATION_PLAYBOOK.md)
-- [Global Ecosystem Config](readme/DDS-240_eko_system/dds240_global_config.h)
-- [Executor Testing Guide](readme/DDS-240_eko_system/EXECUTOR_TESTING_GUIDE.md)
-- [Current Fluidics Test Baseline 2026-05-05](readme/FLUIDICS_CURRENT_TEST_BASELINE_20260505.md)
+- [Local documentation pointer](readme/README.md)
+- [DDS-240 Ecosystem Standard](../DDS-240_readme/DDS-240_eko_system/DDS-240_ECOSYSTEM_STANDARD.md)
+- [Conductor Integration Guide](../DDS-240_readme/DDS-240_eko_system/Conductor/CONDUCTOR_INTEGRATION_GUIDE.md)
+- [Executor Industrialization Playbook](../DDS-240_readme/DDS-240_eko_system/EXECUTOR_INDUSTRIALIZATION_PLAYBOOK.md)
+- [Global Ecosystem Config](../DDS-240_readme/DDS-240_eko_system/dds240_global_config.h)
+- [Current Fluidics Test Baseline 2026-05-05](../DDS-240_readme/DDS-240_eko_system/Fluid/FLUIDICS_CURRENT_TEST_BASELINE_20260505.md)
 
 Local Linux/CAN test helper:
 

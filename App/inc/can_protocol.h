@@ -87,6 +87,7 @@
 // ============================================================
 // Коды ошибок NACK
 // ============================================================
+// Common executor NACK namespace: одинаковые значения для всех плат.
 #define CAN_ERR_NONE                0x0000
 #define CAN_ERR_UNKNOWN_CMD         0x0001
 #define CAN_ERR_INVALID_DEVICE_ID   0x0002
@@ -118,10 +119,6 @@
 #define CAN_STATUS_LAST_HAL_ERROR       0x0010
 #define CAN_STATUS_LAST_ESR             0x0011
 #define CAN_STATUS_APP_QUEUE_OVERFLOW   0x0012
-
-
-
-
 
 
 // ============================================================
