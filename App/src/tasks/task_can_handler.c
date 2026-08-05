@@ -240,6 +240,11 @@ void app_start_task_can_handler(void *argument)
     CAN_ConfigureFilterBank(0, CAN_ADDR_BROADCAST, CAN_MSG_TYPE_COMMAND);
     CAN_ConfigureFilterBank(1, (uint8_t)AppConfig_GetPerformerID(), CAN_MSG_TYPE_COMMAND);
 
+    // --- Запуск CAN ---
+    if (HAL_CAN_Start(&hcan) != HAL_OK) {
+        Error_Handler();
+    }
+
     // --- Активация прерываний CAN RX FIFO0 ---
 
     /*
