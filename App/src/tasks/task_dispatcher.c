@@ -202,9 +202,10 @@ void app_start_task_dispatcher(void *argument)
 			case CAN_CMD_SRV_SET_NODE_ID: {
 				if (parsed.device_id >= 0x02 && parsed.device_id <= 0x7F && parsed.device_id != 0x10) {
 					AppConfig_SetPerformerID(parsed.device_id);
+					CAN_UpdateDirectFilter(parsed.device_id);   // bank1 на новый адрес (до DONE)
 					CAN_SendDone(parsed.cmd_code, parsed.device_id);
 				} else {
-					CAN_SendNackPublic(parsed.cmd_code, CAN_ERR_UNKNOWN_CMD);
+					CAN_SendNackPublic(parsed.cmd_code, CAN_ERR_INVALID_PARAM);
 				}
 				break;
 			}

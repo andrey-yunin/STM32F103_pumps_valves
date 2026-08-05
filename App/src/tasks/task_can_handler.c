@@ -20,6 +20,9 @@
 #include "can_protocol.h"
 #include <string.h>
 
+#define CAN_FILTER_IDE       (1UL << 2)
+#define CAN_FILTER_MSGTYPE_DST_MASK   (0x03FFUL << 19)  // bits [28:19]
+
 
 // --- Внешние хэндлы HAL ---
 extern CAN_HandleTypeDef hcan;
@@ -41,6 +44,35 @@ static volatile CanDiagnostics_t g_can_diag;
  * increment the diagnostic counter. The Conductor will observe the missing
  * response by timeout and can later query GET_STATUS.
  */
+
+static void CAN_ConfigureFilterBank(uint8_t bank, uint8_t dst_addr, uint8_t msg_type)
+{
+    CAN_FilterTypeDef sFilterConfig;
+    sFilterConfig.FilterBank = bank;
+    sFilterConfig.FilterMode = CAN_FILTERMODE_IDMASK;
+    sFilterConfig.FilterScale = CAN_FILTERSCALE_32BIT;
+    sFilterConfig.FilterFIFOAssignment = CAN_RX_FIFO0;
+    sFilterConfig.SlaveStartFilterBank = 14;
+    sFilterConfig.FilterActivation = ENABLE;
+
+    uint32_t exid = CAN_BUILD_ID(0, msg_type, dst_addr, 0);
+    uint32_t id   = (exid << 3) | CAN_FILTER_IDE;
+    uint32_t mask = CAN_FILTER_MSGTYPE_DST_MASK | CAN_FILTER_IDE;
+
+    sFilterConfig.FilterIdHigh     = (uint16_t)(id >> 16);
+    sFilterConfig.FilterIdLow      = (uint16_t)(id & 0xFFFF);
+    sFilterConfig.FilterMaskIdHigh = (uint16_t)(mask >> 16);
+    sFilterConfig.FilterMaskIdLow  = (uint16_t)(mask & 0xFFFF);
+
+    if (HAL_CAN_ConfigFilter(&hcan, &sFilterConfig) != HAL_OK)
+        Error_Handler();
+}
+
+void CAN_UpdateDirectFilter(uint8_t device_id)
+{
+    CAN_ConfigureFilterBank(1, device_id, CAN_MSG_TYPE_COMMAND);
+}
+
 static void CAN_QueueTxFrame(CanTxFrame_t *tx)
 {
 	if (osMessageQueuePut(can_tx_queueHandle, tx, 0, 0) == osOK) {
@@ -203,68 +235,10 @@ void app_start_task_can_handler(void *argument)
     uint32_t txMailbox;
 
 
-    // --- Настройка аппаратных CAN-фильтров ---
-    // Аппаратно принимаем только:
-    //   1) Broadcast COMMAND (dst=0x00, msg_type=COMMAND) — любой src
-    //   2) Direct COMMAND к нам (dst=CAN_ADDR_PUMP_BOARD, msg_type=COMMAND) — любой src
-    // Всё остальное (ACK/DATA/DONE других узлов) отсекается аппаратно, CPU не просыпается.
-    //
-    // Формат filter register (STM32F1, 32-bit ID mask):
-    //   reg = (EXID << 3) | (IDE << 2) | (RTR << 1), где IDE=1 для extended, RTR=0 для data frame
-    //   Маска: 1 = must match, 0 = don't care
-    //   Интересуют: msg_type=EXID[25:24]→reg[28:27], dst=EXID[23:16]→reg[26:19]
-
-    #define CAN_FILTER_IDE       (1UL << 2)
-    #define CAN_FILTER_MSGTYPE_DST_MASK   (0x03FFUL << 19)  // bits [28:19]
-
-    CAN_FilterTypeDef sFilterConfig;
-    sFilterConfig.FilterMode = CAN_FILTERMODE_IDMASK;
-    sFilterConfig.FilterScale = CAN_FILTERSCALE_32BIT;
-    sFilterConfig.FilterFIFOAssignment = CAN_RX_FIFO0;
-    sFilterConfig.FilterActivation = ENABLE;
-    sFilterConfig.SlaveStartFilterBank = 14;
-
-    // Bank 0: Broadcast COMMAND (dst=0x00, msg_type=0, любой priority/src)
-    {
-        uint32_t exid_bc = CAN_BUILD_ID(0, 0, CAN_ADDR_BROADCAST, 0);
-        uint32_t id_bc   = (exid_bc << 3) | CAN_FILTER_IDE;
-        uint32_t mask_bc = CAN_FILTER_MSGTYPE_DST_MASK | CAN_FILTER_IDE;
-
-        sFilterConfig.FilterBank = 0;
-        sFilterConfig.FilterIdHigh   = (uint16_t)(id_bc >> 16);
-        sFilterConfig.FilterIdLow    = (uint16_t)(id_bc & 0xFFFF);
-        sFilterConfig.FilterMaskIdHigh = (uint16_t)(mask_bc >> 16);
-        sFilterConfig.FilterMaskIdLow  = (uint16_t)(mask_bc & 0xFFFF);
-
-        if (HAL_CAN_ConfigFilter(&hcan, &sFilterConfig) != HAL_OK) {
-            Error_Handler();
-        }
-    }
-
-    // Bank 1: Direct COMMAND к CAN_ADDR_PUMP_BOARD (dst=0x30, msg_type=0, любой priority/src)
-    {
-        uint32_t exid_dir = CAN_BUILD_ID(0, 0, CAN_ADDR_PUMP_BOARD, 0);
-        uint32_t id_dir   = (exid_dir << 3) | CAN_FILTER_IDE;
-        uint32_t mask_dir = CAN_FILTER_MSGTYPE_DST_MASK | CAN_FILTER_IDE;
-
-        sFilterConfig.FilterBank = 1;
-        sFilterConfig.FilterIdHigh   = (uint16_t)(id_dir >> 16);
-        sFilterConfig.FilterIdLow    = (uint16_t)(id_dir & 0xFFFF);
-        sFilterConfig.FilterMaskIdHigh = (uint16_t)(mask_dir >> 16);
-        sFilterConfig.FilterMaskIdLow  = (uint16_t)(mask_dir & 0xFFFF);
-
-        if (HAL_CAN_ConfigFilter(&hcan, &sFilterConfig) != HAL_OK) {
-            Error_Handler();
-        }
-    }
-
-    #undef CAN_FILTER_IDE
-    #undef CAN_FILTER_MSGTYPE_DST_MASK
-
-    // --- Запуск CAN ---
-    if (HAL_CAN_Start(&hcan) != HAL_OK) {
-		Error_Handler();
-		}
+    // --- Настройка аппаратных CAN-фильтров  ---
+    // Bank 0: broadcast COMMAND; Bank 1: direct COMMAND на рантайм-адрес.
+    CAN_ConfigureFilterBank(0, CAN_ADDR_BROADCAST, CAN_MSG_TYPE_COMMAND);
+    CAN_ConfigureFilterBank(1, (uint8_t)AppConfig_GetPerformerID(), CAN_MSG_TYPE_COMMAND);
 
     // --- Активация прерываний CAN RX FIFO0 ---
 
