@@ -79,7 +79,7 @@ osThreadId_t task_watchdogHandle;
 const osThreadAttr_t task_watchdog_attributes = {
   .name = "task_watchdog",
   .stack_size = 128 * 4,
-  .priority = (osPriority_t) osPriorityAboveNormal,
+  .priority = (osPriority_t) osPriorityNormal,
 };
 /* USER CODE BEGIN PV */
 

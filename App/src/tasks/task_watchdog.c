@@ -11,8 +11,7 @@
 #include "main.h"
 #include "pumps_valves_gpio.h"
 
-
-#define APP_WATCHDOG_SUPERVISOR_PERIOD_MS  1000U
+#include <stdbool.h>
 
 
 extern IWDG_HandleTypeDef hiwdg;
@@ -28,27 +27,36 @@ void AppWatchdog_Heartbeat(AppWatchdogClient_t client)
 }
 
 
-static uint8_t AppWatchdog_AllClientsProgressed(uint32_t previous[APP_WDG_CLIENT_COUNT])
+static bool AppWatchdog_AllClientsHealthy(
+		uint32_t previous[APP_WDG_CLIENT_COUNT],
+		uint8_t missed[APP_WDG_CLIENT_COUNT])
 {
-	uint32_t alive_mask = 0U;
+	bool all_healthy = true;
 
-	for (uint32_t i = 0; i < (uint32_t)APP_WDG_CLIENT_COUNT; i++) {
+	for (uint32_t i = 0U; i < (uint32_t)APP_WDG_CLIENT_COUNT; i++) {
 		uint32_t current = app_watchdog_heartbeats[i];
 
 		if (current != previous[i]) {
-			alive_mask |= (1UL << i);
+			missed[i] = 0U;
+		} else if (missed[i] < APP_WATCHDOG_MAX_MISSED_CHECKS) {
+			missed[i]++;
+		}
+
+		if (missed[i] >= APP_WATCHDOG_MAX_MISSED_CHECKS) {
+			all_healthy = false;
 		}
 
 		previous[i] = current;
 	}
 
-	return alive_mask == ((1UL << APP_WDG_CLIENT_COUNT) - 1UL);
+	return all_healthy;
 }
 
 
 void app_start_task_watchdog(void *argument)
 {
 	uint32_t previous[APP_WDG_CLIENT_COUNT] = {0};
+	uint8_t missed[APP_WDG_CLIENT_COUNT] = {0};
 
 	(void)argument;
 
@@ -61,7 +69,7 @@ void app_start_task_watchdog(void *argument)
 	for (;;) {
 		osDelay(APP_WATCHDOG_SUPERVISOR_PERIOD_MS);
 
-		if (AppWatchdog_AllClientsProgressed(previous)) {
+		if (AppWatchdog_AllClientsHealthy(previous, missed)) {
 			HAL_IWDG_Refresh(&hiwdg);
 			continue;
 		}
