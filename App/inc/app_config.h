@@ -38,6 +38,8 @@
 #define FLUIDICS_MSG_COMMAND        0U
 #define FLUIDICS_MSG_TIMER_EXPIRED  1U
 
+#define FLUIDICS_MSG_STOP_WAKE      2U  // Пробуждение после подтверждения STOP
+
 
 // =============================================================================
 //                             НАСТРОЙКИ ОЧЕРЕДЕЙ FREERTOS
@@ -124,13 +126,14 @@ typedef struct {
  */
 
 typedef struct {
-	uint8_t  physical_id;   // Физический индекс GPIO: pump 0..12 или valve 0..2
-	uint8_t  device_type;   // DEVICE_TYPE_PUMP / DEVICE_TYPE_VALVE
-	uint16_t cmd_code;      // Команда, по которой нужно отправить NACK/DONE
-	uint8_t  device_id;     // Логический ID из CAN payload byte 2, возвращается в DONE
-	bool     state;         // true=ON/OPEN, false=OFF/CLOSE
-	uint32_t timeout_ms;    // START/OPEN: safety timeout; RUN_DURATION: duration_ms
-	uint8_t  msg_type;      // FLUIDICS_MSG_COMMAND или FLUIDICS_MSG_TIMER_EXPIRED
+    uint8_t  physical_id;   // Физический индекс GPIO
+    uint8_t  device_type;   // DEVICE_TYPE_PUMP / DEVICE_TYPE_VALVE
+    uint16_t cmd_code;      // Команда для NACK/DONE
+    uint8_t  device_id;     // Логический ID, возвращается в DONE
+    bool     state;         // true=ON/OPEN, false=OFF/CLOSE
+    uint32_t timeout_ms;    // Safety timeout или длительность RUN
+    uint8_t  msg_type;      // COMMAND, TIMER_EXPIRED или STOP_WAKE
+    uint32_t operation_id;  // Номер запуска; только внутреннее сообщение
 } PumpValveCommand_t;
 
 /**

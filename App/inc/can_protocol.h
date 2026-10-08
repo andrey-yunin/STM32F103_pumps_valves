@@ -15,7 +15,6 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-
 // ============================================================
 // Приоритеты (биты 28-26 CAN ID)
 // ============================================================
@@ -46,6 +45,15 @@
 #define CAN_ADDR_MOTOR_BOARD        0x20
 #define CAN_ADDR_PUMP_BOARD     0x30
 #define CAN_ADDR_THERMO_BOARD   0x40
+
+// --- Допустимые адреса семейства Fluidics ---
+
+/*
+ * Диапазон из dds240_global_config.h.
+ * Используется при назначении NodeID и загрузке конфигурации.
+ */
+#define CAN_ADDR_PUMP_BOARD_BASE    0x30U
+#define CAN_ADDR_PUMP_BOARD_LAST    0x3FU
 
 // ============================================================
 // Типы устройств (Hardware Type ID для команды INFO)
@@ -82,8 +90,6 @@
 #define SRV_MAGIC_FACTORY_RESET         0xDEAD  // Ключ для Factory Reset
 #define CAN_CMD_SRV_GET_STATUS          0xF007  // Получить диагностический статус
 
-
-
 // ============================================================
 // Коды ошибок NACK
 // ============================================================
@@ -95,8 +101,6 @@
 #define CAN_ERR_INVALID_KEY         0x0004
 #define CAN_ERR_FLASH_WRITE         0x0005
 #define CAN_ERR_INVALID_PARAM       0x0006  // Некорректный параметр команды, например duration_ms=0
-
-
 
 // ============================================================
 // Метрики GET_STATUS (0xF007): metric_id:uint16 LE + value:uint32 LE
@@ -120,7 +124,6 @@
 #define CAN_STATUS_LAST_ESR             0x0011
 #define CAN_STATUS_APP_QUEUE_OVERFLOW   0x0012
 
-
 // ============================================================
 // Макрос построения 29-bit CAN ID
 // ============================================================
@@ -142,8 +145,8 @@
 void CAN_SendAck(uint16_t cmd_code);
 void CAN_SendNackPublic(uint16_t cmd_code, uint16_t error_code);
 void CAN_SendDone(uint16_t cmd_code, uint8_t device_id);
-void CAN_SendData(uint16_t cmd_code, uint8_t *data, uint8_t len);
+void CAN_SendData(uint16_t cmd_code, uint8_t sequence_info, const uint8_t *data,
+		uint8_t len);
 void CAN_UpdateDirectFilter(uint8_t device_id);
-
 
 #endif /* CAN_PROTOCOL_H_ */

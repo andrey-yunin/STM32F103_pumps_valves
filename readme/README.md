@@ -25,6 +25,22 @@ Fluidics executor documentation:
 
 ## Key entry points
 
+Current checkpoint (2026-10-08): executor unification U01-U11 is implemented
+for Debug; D04 confirms timer cancellation before STOP/CLOSE DONE and rejects
+stale completion events; D03 releases START/OPEN after safety auto-off.
+Debug build is clean; bench acceptance of these changes is pending.
+Release remains deferred. Shared documentation is outside this Git repository.
+
+- [Fluidics next session](../../DDS-240_readme/DDS-240_eko_system/Fluid/NEXT_SESSION_PROMPT.md)
+- [Unification matrix](../../DDS-240_readme/DDS-240_eko_system/Fluid/FLUIDICS_HC_THERMO_UNIFICATION_MATRIX.md)
+- [Test program F01-F21](../../DDS-240_readme/DDS-240_eko_system/Fluid/FLUIDICS_EXECUTOR_TEST_PLAN.md)
+- [Test results report](../../DDS-240_readme/DDS-240_eko_system/Fluid/FLUIDICS_UNIFICATION_TEST_REPORT.md)
+- [Verification register](../../DDS-240_readme/DDS-240_eko_system/Fluid/FLUIDICS_UNIFICATION_VERIFICATION.csv)
+
+IDE metadata remains ignored by this repository. A snapshot of the current
+`.cproject`/`.project` is preserved in the shared Fluidics
+`test_artifacts/unification_acceptance_20261008/source_snapshot/` directory.
+
 Ecosystem standard:
 
 ```text

@@ -45,9 +45,12 @@ void AppConfig_GetMCU_UID(uint8_t* out_uid);
 void AppConfig_Init(void);
 
 /**
- * @brief Сброс настроек к заводским (очистка Flash).
+ * @brief Стирает страницу конфигурации, не изменяя текущую RAM-конфигурацию.
+ * Заводские настройки загружаются при следующей инициализации,
+ * если во Flash отсутствует допустимая конфигурация.
+ * @return true при успешных Unlock, Erase и Lock.
  */
-void AppConfig_FactoryReset(void);
+bool AppConfig_FactoryReset(void);
 
 /**
  * @brief Безопасное чтение логического ID для физического индекса устройства.

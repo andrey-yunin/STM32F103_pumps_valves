@@ -13,27 +13,22 @@
 
 #include <stdbool.h>
 
-
 extern IWDG_HandleTypeDef hiwdg;
 
 static volatile uint32_t app_watchdog_heartbeats[APP_WDG_CLIENT_COUNT];
 
-
-void AppWatchdog_Heartbeat(AppWatchdogClient_t client)
-{
-	if ((uint32_t)client < (uint32_t)APP_WDG_CLIENT_COUNT) {
+void AppWatchdog_Heartbeat(AppWatchdogClient_t client) {
+	if ((uint32_t) client < (uint32_t) APP_WDG_CLIENT_COUNT) {
 		app_watchdog_heartbeats[client]++;
 	}
 }
 
-
 static bool AppWatchdog_AllClientsHealthy(
 		uint32_t previous[APP_WDG_CLIENT_COUNT],
-		uint8_t missed[APP_WDG_CLIENT_COUNT])
-{
+		uint8_t missed[APP_WDG_CLIENT_COUNT]) {
 	bool all_healthy = true;
 
-	for (uint32_t i = 0U; i < (uint32_t)APP_WDG_CLIENT_COUNT; i++) {
+	for (uint32_t i = 0U; i < (uint32_t) APP_WDG_CLIENT_COUNT; i++) {
 		uint32_t current = app_watchdog_heartbeats[i];
 
 		if (current != previous[i]) {
@@ -52,36 +47,33 @@ static bool AppWatchdog_AllClientsHealthy(
 	return all_healthy;
 }
 
+// --- Контроль прогресса задач и обслуживание IWDG ---
 
-void app_start_task_watchdog(void *argument)
-{
-	uint32_t previous[APP_WDG_CLIENT_COUNT] = {0};
-	uint8_t missed[APP_WDG_CLIENT_COUNT] = {0};
+/*
+ * Сохраняем профиль Fluidics: период и порог пропущенных проверок.
+ * При отказе клиента или ошибке ожидания переходим в Error_Handler,
+ * который выключает выходы и прекращает штатное выполнение.
+ */
+void app_start_task_watchdog(void *argument) {
+	uint32_t previous[APP_WDG_CLIENT_COUNT] = { 0 };
+	uint8_t missed[APP_WDG_CLIENT_COUNT] = { 0 };
 
-	(void)argument;
+	(void) argument;
 
-	/*
-	 * IWDG starts before the scheduler. Refresh once when the supervisor starts,
-	 * then continue only while all critical tasks report progress.
-	 */
+	// IWDG запущен до планировщика; начинаем первое окно наблюдения.
 	HAL_IWDG_Refresh(&hiwdg);
 
 	for (;;) {
-		osDelay(APP_WATCHDOG_SUPERVISOR_PERIOD_MS);
-
-		if (AppWatchdog_AllClientsHealthy(previous, missed)) {
-			HAL_IWDG_Refresh(&hiwdg);
-			continue;
+		// В текущем проекте частота RTOS — 1000 Гц: один tick = 1 мс.
+		if (osDelay(APP_WATCHDOG_SUPERVISOR_PERIOD_MS) != osOK) {
+			Error_Handler();
 		}
 
-		/*
-		 * At least one critical task stopped making progress. Put outputs into
-		 * safe state and intentionally stop refreshing IWDG. Hardware reset will
-		 * follow after the watchdog timeout.
-		 */
-		PumpsValves_AllOff();
-		for (;;) {
-			osDelay(APP_WATCHDOG_SUPERVISOR_PERIOD_MS);
+		if (!AppWatchdog_AllClientsHealthy(previous, missed)) {
+			Error_Handler();
 		}
+
+		// Порог отказа клиентов не достигнут.
+		HAL_IWDG_Refresh(&hiwdg);
 	}
 }
