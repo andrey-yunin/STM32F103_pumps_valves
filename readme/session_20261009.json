@@ -1,0 +1,31 @@
+{
+  "date": "2026-10-09",
+  "firmware_baseline": "715bee3fdb471d101998ad7e3c7abaa20aeec5cf",
+  "checkpoint": "F17 PARTIAL; normal firmware restored; stop for today",
+  "hooks": {
+    "timer_start_fail": 0,
+    "watchdog_stall": 0,
+    "fault_handler_trigger": 0
+  },
+  "recovery": "Debug build, programming verification, reset/run and F001 PASS",
+  "remaining_f17_mcu": [
+    "CAN yielding stall",
+    "Dispatcher yielding stall",
+    "CAN busy-loop"
+  ],
+  "limitation": "Prior debug freeze setting not independently verified as cleared; physical loads only channels 0/1",
+  "external_document_sha256": {
+    "../../DDS-240_readme/DDS-240_eko_system/Fluid/NEXT_SESSION_PROMPT.md": "8f846c0d0ff58ceecba72c7ac8508cdec91f420ec2a753dc00e5c5c36068d8b6",
+    "../../DDS-240_readme/DDS-240_eko_system/Fluid/PUMPS_VALVES_EXECUTOR_REPORT.md": "d6ad81eb762b0e2eebfe6d9f60440c077c7046bf3a84e3188a6f8ca8af3738a2",
+    "../../DDS-240_readme/DDS-240_eko_system/Fluid/FLUIDICS_HC_THERMO_UNIFICATION_MATRIX.md": "848d14f561b51dbbbbd2c2a09150cca8700a9e2488b4c5162eabaf672dce9f62",
+    "../../DDS-240_readme/DDS-240_eko_system/Fluid/FLUIDICS_UNIFICATION_TEST_REPORT.md": "68b0932d90061fe5605416f79cd47d41e22dd8bd99001d351408eb2b414e804f",
+    "../../DDS-240_readme/DDS-240_eko_system/Fluid/FLUIDICS_UNIFICATION_VERIFICATION.csv": "ff6980f223ecebfbca7d1675ff5507f8ab5100e1645f71fd2a7ebcdf52999a36",
+    "../../DDS-240_readme/DDS-240_eko_system/Fluid/FLUIDICS_EXECUTOR_TEST_PLAN.md": "685fc7ac5cea9dfc82de19e431f3ab52fe31192ce9dd424187b9fc106a76d870",
+    "../../DDS-240_readme/DDS-240_eko_system/Fluid/test_artifacts/f17_recovery_20261009/build.log": "f90b0276f79bccedbf8728ec3b1ef46c1019e076e54c282d89583e92fd98de98",
+    "../../DDS-240_readme/DDS-240_eko_system/Fluid/test_artifacts/f17_recovery_20261009/check_recovery.json": "f86212378879db457d803932d8de1c81a531d38ac96dcc71d408800e3a538c72",
+    "../../DDS-240_readme/DDS-240_eko_system/Fluid/test_artifacts/f17_recovery_20261009/check_recovery.py": "af425a539a8478c0d9a099b2aaa2076c4837dfac392016e41ce2d2bfdf7e598a",
+    "../../DDS-240_readme/DDS-240_eko_system/Fluid/test_artifacts/f17_recovery_20261009/manifest.json": "1e33f3cc29ef4a12735ca3265bcd32d94810d61f361b208ac535ef0ab13f619e",
+    "../../DDS-240_readme/DDS-240_eko_system/Fluid/test_artifacts/f17_recovery_20261009/manual_evidence.json": "f14ae852200eead52927bf6f4d2435c034b6317edaf450406f8e54f5fe04b221",
+    "../../DDS-240_readme/DDS-240_eko_system/Fluid/test_artifacts/f17_recovery_20261009/program.log": "2c1a7f0df2bb09643b36f77c91a38edd0eaedd42e21c2a031ecaaef49a00b2e4"
+  }
+}

@@ -25,22 +25,29 @@ Fluidics executor documentation:
 
 ## Key entry points
 
-Current board update (2026-10-09): CAN transceiver STB is connected to PB4
-(`CAN_STB`). Cube-generated initialization sets it LOW, push-pull, no pull,
-low speed before CAN starts. Existing SWD-only configuration frees PB4 from
-JTAG. STB stays active during safe-off and service reset; it is not a load
-output and is not added to `PumpsValves_AllOff`. Power saving is deferred.
-New-board UID: `56FF65065050654812312067`. User-provided F001 and F004 traces
-confirm complete replies and matching UID after this change. Full F01–F21
-acceptance remains a separate pending block; these observations are partial
-evidence, not complete test-program acceptance. See the shared reports below.
+Current checkpoint (2026-10-09, end of session): normal firmware is restored
+from `715bee3` with all fault-injection hooks disabled. Full Debug build and
+CubeProgrammer download verification passed; reset/run followed by F001 returned
+node `0x30`, UID `56FF65065050654812312067`. No firmware source change remains.
 
+F17 is PARTIAL: HOST 4/4 passed; the Fluidics yielding-stall case confirmed
+three missed heartbeats, supervisor Error_Handler and output ODR LOW. A separate
+run confirmed a fresh IWDG reset and F001 recovery. CAN yielding stall,
+Dispatcher yielding stall and CAN busy-loop remain pending. Debug detach was
+followed by a missing CAN reply; normal reprogramming restored communication.
+Clearing the prior debug freeze setting was not independently verified.
 
-Current checkpoint (2026-10-08): executor unification U01-U11 is implemented
-for Debug; D04 confirms timer cancellation before STOP/CLOSE DONE and rejects
-stale completion events; D03 releases START/OPEN after safety auto-off.
-Debug build is clean; bench acceptance of these changes is pending.
-Release remains deferred. Shared documentation is outside this Git repository.
+F01, F09–F11 and F15–F17 remain PARTIAL; F12–F14 passed on HOST.
+F18–F21 have not run. Physical testing is limited to fans on channels 0/1;
+other channels, valves and exact electrical OFF timing remain unverified.
+Release is deferred. Resume from the shared next-session document and rev2
+plan; do not repeat completed tests without a reason.
+
+PB4 (`CAN_STB`) remains LOW during normal operation and safe-off. SWD is
+preserved; STB is not a load output. U01–U11 Debug and D03/D04 code is retained.
+Shared reports remain outside Git; their checkpoint hashes are recorded in
+[session manifest](session_20261009.json). This is a documentation checkpoint,
+not a new firmware revision or full acceptance claim.
 
 - [Fluidics next session](../../DDS-240_readme/DDS-240_eko_system/Fluid/NEXT_SESSION_PROMPT.md)
 - [Unification matrix](../../DDS-240_readme/DDS-240_eko_system/Fluid/FLUIDICS_HC_THERMO_UNIFICATION_MATRIX.md)
