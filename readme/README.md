@@ -25,6 +25,17 @@ Fluidics executor documentation:
 
 ## Key entry points
 
+Current board update (2026-10-09): CAN transceiver STB is connected to PB4
+(`CAN_STB`). Cube-generated initialization sets it LOW, push-pull, no pull,
+low speed before CAN starts. Existing SWD-only configuration frees PB4 from
+JTAG. STB stays active during safe-off and service reset; it is not a load
+output and is not added to `PumpsValves_AllOff`. Power saving is deferred.
+New-board UID: `56FF65065050654812312067`. User-provided F001 and F004 traces
+confirm complete replies and matching UID after this change. Full F01–F21
+acceptance remains a separate pending block; these observations are partial
+evidence, not complete test-program acceptance. See the shared reports below.
+
+
 Current checkpoint (2026-10-08): executor unification U01-U11 is implemented
 for Debug; D04 confirms timer cancellation before STOP/CLOSE DONE and rejects
 stale completion events; D03 releases START/OPEN after safety auto-off.

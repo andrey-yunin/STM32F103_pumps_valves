@@ -91,6 +91,8 @@ void Error_Handler(void);
 #define PUMP_12_GPIO_Port GPIOA
 #define VALVE_3_Pin GPIO_PIN_3
 #define VALVE_3_GPIO_Port GPIOB
+#define CAN_STB_Pin GPIO_PIN_4
+#define CAN_STB_GPIO_Port GPIOB
 
 /* USER CODE BEGIN Private defines */
 
