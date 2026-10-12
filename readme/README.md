@@ -25,29 +25,30 @@ Fluidics executor documentation:
 
 ## Key entry points
 
-Current checkpoint (2026-10-09, end of session): normal firmware is restored
-from `715bee3` with all fault-injection hooks disabled. Full Debug build and
-CubeProgrammer download verification passed; reset/run followed by F001 returned
-node `0x30`, UID `56FF65065050654812312067`. No firmware source change remains.
+Current checkpoint (2026-10-12): agreed U01–U11 Debug and D03/D04 code
+reviewed against HC/Thermo; no additional firmware correction required.
+Watchdog test hooks (CAN yield, Dispatcher yield, CAN busy-loop, boot CSR)
+are retained behind APP_WATCHDOG_TEST_HOOKS=0. All injection flags are off.
 
-F17 is PARTIAL: HOST 4/4 passed; the Fluidics yielding-stall case confirmed
-three missed heartbeats, supervisor Error_Handler and output ODR LOW. A separate
-run confirmed a fresh IWDG reset and F001 recovery. CAN yielding stall,
-Dispatcher yielding stall and CAN busy-loop remain pending. Debug detach was
-followed by a missing CAN reply; normal reprogramming restored communication.
-Clearing the prior debug freeze setting was not independently verified.
+F17–F19 passed within rev2 scope and documented instrumentation limits.
+F20 passed 10 two-channel CAN cycles and 121-second idle. F21 passed a full
+Debug build (0 errors/warnings), user-confirmed flashing, F001/F004/F007,
+and channel 0 RUN, START auto-off, restart and STOP with physical confirmation.
+F20/F21 remain PARTIAL because valve coverage is missing. Channels 2–15,
+exact electrical OFF timing and independent final Flash hash readback are
+not verified. Release remains deferred. Earlier partial results stay partial;
+this is completion of the current stand scope, not full board acceptance.
 
-F01, F09–F11 and F15–F17 remain PARTIAL; F12–F14 passed on HOST.
-F18–F21 have not run. Physical testing is limited to fans on channels 0/1;
-other channels, valves and exact electrical OFF timing remain unverified.
-Release is deferred. Resume from the shared next-session document and rev2
-plan; do not repeat completed tests without a reason.
+Final ELF SHA256:
+`5070c513b3dce32d94993303805121e2d151bfb6a00951219de66e0974382e3f`.
+Node 0x30, UID `56FF65065050654812312067`. Last F007: RX=8, TX=38,
+error metrics 0003–0012 zero. Final debugger sessions closed with original
+DBGMCU_CR=0 restored and read back; prior 09 October silence remains unexplained.
+PB4 CAN_STB remains LOW and outside load AllOff; SWD is retained.
 
-PB4 (`CAN_STB`) remains LOW during normal operation and safe-off. SWD is
-preserved; STB is not a load output. U01–U11 Debug and D03/D04 code is retained.
-Shared reports remain outside Git; their checkpoint hashes are recorded in
-[session manifest](session_20261009.json). This is a documentation checkpoint,
-not a new firmware revision or full acceptance claim.
+Shared reports remain outside Git. Their final hashes and evidence hashes
+are recorded in [session manifest](session_20261012.json). The prior
+[09 October manifest](session_20261009.json) is historical.
 
 - [Fluidics next session](../../DDS-240_readme/DDS-240_eko_system/Fluid/NEXT_SESSION_PROMPT.md)
 - [Unification matrix](../../DDS-240_readme/DDS-240_eko_system/Fluid/FLUIDICS_HC_THERMO_UNIFICATION_MATRIX.md)

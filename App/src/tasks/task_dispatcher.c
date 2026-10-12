@@ -18,6 +18,7 @@
 #include "device_mapping.h"
 #include "task_can_handler.h"
 #include "app_watchdog.h"
+#include "task_watchdog.h"
 #include <string.h>
 #include "main.h"
 #include "app_safety.h"
@@ -75,6 +76,59 @@ void app_start_task_dispatcher(void *argument) {
 
 		// 3. Распределение команд по группам
 		switch (parsed.cmd_code) {
+#if APP_WATCHDOG_TEST_HOOKS
+		// --- Тестовые команды watchdog по Thermo R03 ---
+		/*
+		 * F0FD: версия тестового формата, hooks и причина загрузки.
+		 * F0FE: 1 — CAN yield, 2 — Dispatcher yield, 4 — CAN busy-loop.
+		 * Ключ BEEF; режим 3 здесь не реализован.
+		 * ACK уже поставлен в очередь перед switch.
+		 */
+		case APP_WDG_TEST_INFO_COMMAND: {
+			uint32_t csr = app_watchdog_test_reset_csr;
+			uint8_t data[6] = {
+				1U,
+				APP_WATCHDOG_TEST_HOOKS,
+				(uint8_t) csr,
+				(uint8_t) (csr >> 8U),
+				(uint8_t) (csr >> 16U),
+				(uint8_t) (csr >> 24U)
+			};
+
+			CAN_SendData(parsed.cmd_code, 0x80U, data, sizeof(data));
+			CAN_SendDone(parsed.cmd_code, 0U);
+			break;
+		}
+
+		case APP_WDG_TEST_FAULT_COMMAND: {
+			if (parsed.data_len < 2U
+					|| ((uint16_t) parsed.data[0]
+						| ((uint16_t) parsed.data[1] << 8U))
+						!= APP_WDG_TEST_KEY) {
+				CAN_SendNackPublic(parsed.cmd_code, CAN_ERR_INVALID_KEY);
+				break;
+			}
+
+			if (parsed.device_id != 1U && parsed.device_id != 2U
+					&& parsed.device_id != 4U) {
+				CAN_SendNackPublic(parsed.cmd_code, CAN_ERR_INVALID_PARAM);
+				break;
+			}
+
+			/*
+			 * Окно передачи ACK, как в Thermo.
+			 * Задержка не гарантирует доставку кадра.
+			 */
+			if (osDelay(100U) != osOK) {
+				Error_Handler();
+			}
+
+			AppWatchdog_TestArm(parsed.device_id);
+
+			// DONE отсутствует: ожидается watchdog reset.
+			break;
+		}
+#endif
 		// ============================================================
 		// ГРУППА 0x02xx: УПРАВЛЕНИЕ ЖИДКОСТНОЙ СИСТЕМОЙ
 		// ============================================================
