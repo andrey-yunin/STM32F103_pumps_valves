@@ -125,4 +125,18 @@ cansend can0 00301000#010200D007000000
 Expected result: `ACK -> DATA -> DONE` for `GET_DEVICE_INFO`; for `PUMP_RUN_DURATION 2000 ms`, `ACK` immediately and `DONE` only after the executor finishes the 2000 ms atomic command.
 
 ---
+
+## 2026-11-13 — RTOS resources: unused newlib disabled
+
+- `configUSE_NEWLIB_REENTRANT` set `1 -> 0` through the CubeMX project (`.ioc`
+  and the generated `FreeRTOSConfig.h` kept in sync, GUI not run). No newlib
+  usage exists in `App/` or `Core/Src`, while each TCB paid 324 extra bytes
+  (416 -> 92, verified from DWARF), i.e. 1944 bytes saved across six tasks.
+- `configTOTAL_HEAP_SIZE` stays `10240`: estimated demand falls from ~10.1 KB
+  to ~8.2 KB, so the former ~100-byte margin becomes ~2 KB without growing it.
+- `CAN_TX_QUEUE_LEN` is already 32, matching `DDS-240_ECOSYSTEM_STANDARD.md` §1.3.
+- Debug: 0 errors, 0 warnings; `text=36896 / data=16 / bss=15960`.
+- Real heap margin must be measured on the board with `xPortGetFreeHeapSize()`.
+
+---
 © 2026 DDS-240 Ecosystem | Senior Embedded Engineering Team
