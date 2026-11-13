@@ -164,3 +164,7 @@ Debug build PASS: text 37280 / data 16 / bss 15968, 0 warnings. BENCH NOT RUN (b
 - Supervisor priority was already `osPriorityRealtime` (48), above CAN (40).
 
 Debug build PASS: text 37248 / data 16 / bss 15968, 0 warnings. BENCH NOT RUN (watchdog progress loss).
+
+## 2026-11-13 — Reset cause capture (LU-04.4, scope A)
+
+`RCC->CSR` is captured at boot into `volatile uint32_t g_app_reset_csr` (USER CODE PV) and the sticky reset flags are cleared before `HAL_Init()`, matching the Heater/Cooler pattern. The value is available to the debugger only; exporting it over CAN is backlog. Build PASS: text 37264 / data 16 / bss 15976, 0 warnings.
