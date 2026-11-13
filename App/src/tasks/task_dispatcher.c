@@ -17,7 +17,7 @@
 #include "can_protocol.h"
 #include "device_mapping.h"
 #include "task_can_handler.h"
-#include "app_watchdog.h"
+#include "tasks/task_watchdog.h"
 #include "task_watchdog.h"
 #include <string.h>
 #include "main.h"

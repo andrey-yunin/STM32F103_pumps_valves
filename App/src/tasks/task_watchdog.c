@@ -6,7 +6,7 @@
  */
 
 #include "task_watchdog.h"
-#include "app_watchdog.h"
+#include "tasks/task_watchdog.h"
 #include "cmsis_os.h"
 #include "main.h"
 #include "pumps_valves_gpio.h"
@@ -64,28 +64,21 @@ void AppWatchdog_Heartbeat(AppWatchdogClient_t client) {
 	}
 }
 
-static bool AppWatchdog_AllClientsHealthy(
-		uint32_t previous[APP_WDG_CLIENT_COUNT],
-		uint8_t missed[APP_WDG_CLIENT_COUNT]) {
-	bool all_healthy = true;
+static bool AppWatchdog_AllClientsProgressed(
+		uint32_t previous[APP_WDG_CLIENT_COUNT]) {
+	uint32_t alive_mask = 0UL;
 
 	for (uint32_t i = 0U; i < (uint32_t) APP_WDG_CLIENT_COUNT; i++) {
 		uint32_t current = app_watchdog_heartbeats[i];
 
 		if (current != previous[i]) {
-			missed[i] = 0U;
-		} else if (missed[i] < APP_WATCHDOG_MAX_MISSED_CHECKS) {
-			missed[i]++;
-		}
-
-		if (missed[i] >= APP_WATCHDOG_MAX_MISSED_CHECKS) {
-			all_healthy = false;
+			alive_mask |= (1UL << i);
 		}
 
 		previous[i] = current;
 	}
 
-	return all_healthy;
+	return alive_mask == ((1UL << (uint32_t) APP_WDG_CLIENT_COUNT) - 1UL);
 }
 
 // --- Контроль прогресса задач и обслуживание IWDG ---
@@ -97,7 +90,6 @@ static bool AppWatchdog_AllClientsHealthy(
  */
 void app_start_task_watchdog(void *argument) {
 	uint32_t previous[APP_WDG_CLIENT_COUNT] = { 0 };
-	uint8_t missed[APP_WDG_CLIENT_COUNT] = { 0 };
 
 	(void) argument;
 
@@ -121,7 +113,7 @@ void app_start_task_watchdog(void *argument) {
 			Error_Handler();
 		}
 
-		if (!AppWatchdog_AllClientsHealthy(previous, missed)) {
+		if (!AppWatchdog_AllClientsProgressed(previous)) {
 			Error_Handler();
 		}
 

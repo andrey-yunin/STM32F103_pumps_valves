@@ -30,6 +30,7 @@
 #include "tasks/task_dispatcher.h"
 #include "tasks/task_watchdog.h"
 #include "pumps_valves_gpio.h"
+#include "app_safety.h"
 
 /* USER CODE END Includes */
 
@@ -156,6 +157,7 @@ int main(void)
 	// Проверка успешности создания очередей
 	if (can_rx_queueHandle == NULL || dispatcher_queueHandle == NULL
 			|| can_tx_queueHandle == NULL || fluidics_queueHandle == NULL) {
+		AppSafety_AllOff();
 		Error_Handler();
 	}
   /* USER CODE END 2 */
@@ -196,6 +198,7 @@ int main(void)
   /* USER CODE BEGIN RTOS_THREADS */
 	if (task_can_handleHandle == NULL || task_dispatcherHandle == NULL
 			|| task_pump_contrHandle == NULL || task_watchdogHandle == NULL) {
+		AppSafety_AllOff();
 		Error_Handler();
 	}
   /* USER CODE END RTOS_THREADS */

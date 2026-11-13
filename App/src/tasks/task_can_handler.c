@@ -16,7 +16,7 @@
 #include "cmsis_os.h"
 #include "app_queues.h"
 #include "app_config.h"
-#include "app_watchdog.h"
+#include "tasks/task_watchdog.h"
 #include "can_protocol.h"
 #include <string.h>
 #include <stdbool.h>

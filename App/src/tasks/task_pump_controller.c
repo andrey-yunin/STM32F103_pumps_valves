@@ -17,7 +17,7 @@
 #include "app_config.h"
 #include "can_protocol.h"
 #include "device_mapping.h"
-#include "app_watchdog.h"
+#include "tasks/task_watchdog.h"
 #include "pumps_valves_gpio.h"
 #include "task_can_handler.h"
 #include <string.h>
