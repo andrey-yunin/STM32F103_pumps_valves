@@ -35,6 +35,10 @@ extern CAN_HandleTypeDef hcan;
  * The counters are exposed later through service command 0xF007 GET_STATUS.
  */
 static volatile CanDiagnostics_t g_can_diag;
+	// --- Восстановление после bus-off (DDS-240 §2.6) ---
+	static uint32_t s_busoff_window_tick;
+	static uint8_t s_busoff_restarts;
+
 
 // --- Программная проверка входящей команды ---
 
@@ -124,6 +128,47 @@ static void CAN_ConfigureFilterBank(uint8_t bank, uint8_t dst_addr,
 
 void CAN_UpdateDirectFilter(uint8_t device_id) {
 	CAN_ConfigureFilterBank(1, device_id, CAN_MSG_TYPE_COMMAND);
+}
+
+static void CAN_RecoverFromBusOff(void) {
+	const uint32_t now = osKernelGetTickCount();
+
+	if ((now - s_busoff_window_tick) > pdMS_TO_TICKS(10000U)) {
+		s_busoff_window_tick = now;
+		s_busoff_restarts = 0U;
+	}
+
+	// Лимит 3 рестарта за 10 с: далее отказ считается неустранимым.
+	if (++s_busoff_restarts > 3U) {
+		Error_Handler();
+	}
+
+	osDelay(100U);
+	AppWatchdog_Heartbeat(APP_WDG_CLIENT_CAN);
+
+	if (HAL_CAN_Stop(&hcan) != HAL_OK) {
+		Error_Handler();
+	}
+
+	CAN_ConfigureFilterBank(0, CAN_ADDR_BROADCAST, CAN_MSG_TYPE_COMMAND);
+	CAN_ConfigureFilterBank(1, (uint8_t) AppConfig_GetPerformerID(),
+			CAN_MSG_TYPE_COMMAND);
+
+	if (HAL_CAN_Start(&hcan) != HAL_OK) {
+		Error_Handler();
+	}
+
+	if (HAL_CAN_ActivateNotification(&hcan,
+	CAN_IT_RX_FIFO0_MSG_PENDING |
+	CAN_IT_RX_FIFO0_FULL |
+	CAN_IT_RX_FIFO0_OVERRUN |
+	CAN_IT_ERROR_WARNING |
+	CAN_IT_ERROR_PASSIVE |
+	CAN_IT_BUSOFF |
+	CAN_IT_LAST_ERROR_CODE |
+	CAN_IT_ERROR) != HAL_OK) {
+		Error_Handler();
+	}
 }
 
 static void CAN_QueueTxFrame(CanTxFrame_t *tx) {
@@ -358,7 +403,7 @@ void app_start_task_can_handler(void *argument) {
 		 * из ожидания. В текущем проекте tick равен 1 мс.
 		 */
 		uint32_t flags = osThreadFlagsWait(
-		FLAG_CAN_RX | FLAG_CAN_TX,
+		FLAG_CAN_RX | FLAG_CAN_TX | FLAG_CAN_BUSOFF,
 		osFlagsWaitAny,
 		APP_WATCHDOG_TASK_IDLE_TIMEOUT_MS);
 
@@ -378,6 +423,10 @@ void app_start_task_can_handler(void *argument) {
 
 
 	// --- Обработка входящих CAN-фреймов ---
+	if ((flags & FLAG_CAN_BUSOFF) != 0U) {
+		CAN_RecoverFromBusOff();
+	}
+
 	if (flags & FLAG_CAN_RX) {
 		while (osMessageQueueGet(can_rx_queueHandle, &rx_frame, NULL, 0) == osOK) {
 			/*

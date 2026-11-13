@@ -271,9 +271,22 @@ void CAN1_SCE_IRQHandler(void)
 // Здесь мы не лечим шину и не перезапускаем CAN вручную.
 // restart-ms на стороне SocketCAN и auto-recovery bxCAN живут отдельно.
 // Наша задача: зафиксировать состояние, чтобы Дирижер видел деградацию.
-void HAL_CAN_ErrorCallback(CAN_HandleTypeDef *hcan)
-{
-	CAN_Diagnostics_RecordCanError(HAL_CAN_GetError(hcan), hcan->Instance->ESR);
+void HAL_CAN_ErrorCallback(CAN_HandleTypeDef *hcan) {
+	uint32_t error = HAL_CAN_GetError(hcan);
+
+	CAN_Diagnostics_RecordCanError(error, hcan->Instance->ESR);
+
+	if ((error & HAL_CAN_ERROR_BOF) != 0U) {
+		osThreadFlagsSet(task_can_handleHandle, FLAG_CAN_BUSOFF);
+	}
+
+	if ((error & HAL_CAN_ERROR_RX_FOV0) != 0U) {
+		CAN_Diagnostics_RecordRxQueueOverflow();
+	}
+
+	/* HAL накапливает ErrorCode через |=, поэтому без сброса бит ошибки
+	   учитывался бы повторно при каждой следующей ошибке. */
+	hcan->ErrorCode = HAL_CAN_ERROR_NONE;
 }
 
 /* USER CODE END 1 */

@@ -140,3 +140,14 @@ Expected result: `ACK -> DATA -> DONE` for `GET_DEVICE_INFO`; for `PUMP_RUN_DURA
 
 ---
 © 2026 DDS-240 Ecosystem | Senior Embedded Engineering Team
+
+## 2026-11-13 — CAN transport: bus-off recovery and RX overrun accounting
+
+Ecosystem rollout of the LLD reference implementation (DDS-240_ECOSYSTEM_STANDARD 2.6):
+
+- `app_config.h`: `FLAG_CAN_BUSOFF 0x04`.
+- `task_can_handler.c`: `CAN_RecoverFromBusOff()` — 100 ms settle, restart limit 3 per 10 s, `HAL_CAN_Stop` → bank0/bank1 restore → `HAL_CAN_Start` → notifications re-armed; queues preserved. The bus-off flag is handled before RX/TX.
+- `stm32f1xx_it.c`: `HAL_CAN_ErrorCallback` signals the task on `HAL_CAN_ERROR_BOF`, accounts `HAL_CAN_ERROR_RX_FOV0` into `rx_queue_overflow`, and clears `hcan->ErrorCode` (HAL clears it only in Init/Start, so latched error bits would otherwise re-trigger on every later interrupt).
+- Same pass: unified `CAN_ConfigureFilterBank(bank, destination, msg_type)` signature.
+
+Debug build PASS: text 37280 / data 16 / bss 15968, 0 warnings. BENCH NOT RUN (bus-off injection, overrun flood).
