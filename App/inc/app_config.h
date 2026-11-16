@@ -30,6 +30,13 @@
 #define FW_REV_MINOR                0x01
 #define FW_REV_PATCH                0x00
 
+// --- Идентификация на шине CAN ---
+// NodeID по умолчанию — младший адрес семейства (dds240_global_config.h).
+#define CAN_NODE_ID                 0x30
+// Семейство Pumps/Valves на шине: 0x30..0x3F (CAN_ADDR_*_BOARD_BASE/LAST в dds240_global_config.h).
+#define CAN_NODE_ID_MIN             0x30
+#define CAN_NODE_ID_MAX             0x3F
+
 #define CAN_DATA_MAX_LEN            8    // Максимальная длина поля данных CAN-фрейма
 
 // Типы сообщений внутри fluidics_queueHandle.

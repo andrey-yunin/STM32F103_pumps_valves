@@ -31,8 +31,8 @@
  * обеспечивается при настройке системы.
  */
 static bool Dispatcher_IsValidNodeId(uint8_t node_id) {
-	return (node_id >= CAN_ADDR_PUMP_BOARD_BASE)
-			&& (node_id <= CAN_ADDR_PUMP_BOARD_LAST);
+	return (node_id >= CAN_NODE_ID_MIN)
+			&& (node_id <= CAN_NODE_ID_MAX);
 }
 
 // Отправляет одну диагностическую метрику GET_STATUS.
