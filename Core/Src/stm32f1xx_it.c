@@ -26,6 +26,7 @@
 #include "cmsis_os.h"
 #include "app_queues.h" // Для can_rx_queueHandle
 #include "app_config.h" // Чтобы видеть CanFrame_t
+#include "app_safety.h"
 #include "pumps_valves_gpio.h"
 #include "task_can_handler.h"
 
@@ -69,7 +70,7 @@ static void EnterSafeFaultState(void)
 	 * follows after the watchdog timeout.
 	 */
 	__disable_irq();
-	PumpsValves_AllOff();
+	AppSafety_AllOff();
 	__DSB();
 	__ISB();
 }
